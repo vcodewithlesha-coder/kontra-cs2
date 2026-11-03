@@ -1,0 +1,17 @@
+# Необязательно: отдельный PostgreSQL в Docker вместо встроенного.
+#   docker compose up -d
+#   DATABASE_URL=postgres://kontra:kontra@127.0.0.1:5432/kontra npm run dev
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kontra
+      POSTGRES_PASSWORD: kontra
+      POSTGRES_DB: kontra
+    ports:
+      - "5432:5432"
+    volumes:
+      - kontra-pg:/var/lib/postgresql/data
+volumes:
+  kontra-pg:
