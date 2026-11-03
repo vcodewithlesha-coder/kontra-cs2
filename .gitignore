@@ -1,4 +1,12 @@
 node_modules
 dist
-# картинки
-/public/
+dist-single
+*.log
+scripts/.cache/
+__pycache__/
+# база PostgreSQL (встроенная) и загруженные из админки картинки — не коммитить
+data/
+.env
+# исходники арта (большие PNG) хранятся отдельно
+assets-src/
+video-src/public/
