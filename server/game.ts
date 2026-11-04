@@ -8,6 +8,7 @@ import {CASE, RARITY, SKIN, nearestByPrice} from '../src/data/catalog';
 import {AVATARS} from '../src/data/bots';
 import {caseOdds, pickByRoll} from '../src/lib/chances';
 import {CTR_MAX, CTR_MIN, DEP_MAX, DEP_METHODS, LEVELS, OFFER_TTL, QUESTS, SOCIAL, TRADE_RE, UPG_MAX_ITEMS, contractMult, levelInfo, refPct, tierBonus, upgChance, wdBlock} from '../src/lib/rules';
+import {eventOn} from '../src/lib/season';
 
 const STEAM_BASE = 76561197960265728n;
 const accountOf = (steam: string) => { try { return Number(BigInt(steam) - STEAM_BASE); } catch { return 0; } };
@@ -81,6 +82,8 @@ export function gameRoutes(catalogGz: () => Buffer, catalogJson: () => string) {
       }
       const won = results.reduce((a, x) => a + SKIN[x.skin].price, 0);
       await bump(cl, uid, {opened: n, spent: total, won, xp: isDaily ? 50 : total});
+      // ивент-кейс во время ивента — значок «Праздничный»
+      if (eventOn(cfg.event) && cfg.event.cases.includes(id)) await cl.query("update users set unlocks = array_append(unlocks, 'b:festive') where id = $1 and not ('b:festive' = any(unlocks))", [uid]);
       return {u, results};
     });
     if (c.limit != null) {
