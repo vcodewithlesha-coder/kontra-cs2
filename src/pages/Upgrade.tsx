@@ -45,6 +45,7 @@ export default function Upgrade() {
   const [rot, setRot] = useState(0);
   const [won, setWon] = useState<string | null>(null);
   const [lastStake, setLastStake] = useState(0);
+  const [lastCh, setLastCh] = useState(0);
   const ringRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const release = useRef<null | (() => void)>(null);
@@ -116,6 +117,7 @@ export default function Upgrade() {
     setPhase('spin');
     setWon(null);
     setLastStake(stake);
+    setLastCh(chance);
     let r: {win: boolean; roll: number; chance: number; uid?: string; me: any};
     try {
       r = await api('/upgrade', {items: selItems.map((x) => x.uid), balance: bal, target, fast}, {defer: true});
@@ -127,7 +129,8 @@ export default function Upgrade() {
     }
     if (r.me) useStore.getState().applyBalance(r.me.balance);
     sfx.whoosh();
-    // крутится только внешнее кольцо: оранжевая метка на нём останавливается на roll·360°
+    // крутится только тонкое внешнее кольцо с треугольником: он останавливается на roll·360° (по часовой от верха);
+    // кольцо шанса заполнено от верха по часовой на chance·360°, поэтому выигрыш = треугольник внутри заливки
     const final = rot - (rot % 360) + 360 * (fast ? 3 : 6) + r.roll * 360;
     const from = rot, dur = fast ? 2100 : 5200, t0 = performance.now();
     let last = Math.floor(from / 12);
@@ -167,8 +170,8 @@ export default function Upgrade() {
   };
   const reset = () => { setPhase('idle'); setWon(null); setTarget(null); setMult(null); };
 
-  // заполнение трубки: шанс, после результата — до краёв или до нуля
-  const fill = phase === 'win' ? 100 : phase === 'lose' ? 0 : chance * 100;
+  // заполнение кольца = шанс; во время прокрутки и после результата — шанс этой попытки, чтобы было видно, куда попал треугольник
+  const fill = phase === 'idle' ? chance * 100 : lastCh * 100;
   const shown = phase === 'win' || phase === 'lose' ? lastStake : stake;
 
   return (
@@ -208,16 +211,17 @@ export default function Upgrade() {
         <div className={clsx('upg-dial', 'ph-' + phase)} ref={boxRef}>
           <svg viewBox="0 0 400 400" className="upg-ticks" aria-hidden>
             {Array.from({length: 72}, (_, i) => {
-              const a = (i / 72) * Math.PI * 2, r1 = 198, r2 = i % 6 ? 192 : 186;
-              return <line key={i} x1={200 + Math.sin(a) * r1} y1={200 - Math.cos(a) * r1} x2={200 + Math.sin(a) * r2} y2={200 - Math.cos(a) * r2} className={clsx(i / 72 < chance && 'on')} strokeWidth={i % 6 ? 1.5 : 2.5} />;
+              const a = (i / 72) * Math.PI * 2, r1 = 198, r2 = i % 6 ? 193 : 188;
+              return <line key={i} x1={200 + Math.sin(a) * r1} y1={200 - Math.cos(a) * r1} x2={200 + Math.sin(a) * r2} y2={200 - Math.cos(a) * r2} strokeWidth={i % 6 ? 1.5 : 2.5} />;
             })}
           </svg>
-          {/* шанс — жидкость в стеклянной трубке по кругу: заполнение = шанс, на выигрыш — до краёв, на проигрыш — уходит */}
-          <LiquidRing p={fill} phase={phase} />
+          {/* слои от края к центру: тонкое кольцо с треугольником (вращается) → шкала с полосками (стоит) → кольцо шанса → чёрный центр */}
           <div className="upg-knob">
             <div className="upg-inner"><img src="fx/dial.webp" alt="" draggable={false} /></div>
             <div className="upg-outer" ref={ringRef} style={{transform: `rotate(${rot}deg)`}}><img src="fx/dial.webp" alt="" draggable={false} /></div>
           </div>
+          <i className="upg-well" />
+          <LiquidRing p={fill} phase={phase} />
           <div className="upg-center">
             <i className="upg-cglow" />
             <div className="upg-ct">
@@ -313,8 +317,8 @@ export default function Upgrade() {
   );
 }
 
-/** Жидкость в кольцевой стеклянной трубке: градиент вдоль заполнения, яркая «голова», переливы и пузырьки.
-    Во время прокрутки плещется, на выигрыш — зелёная до конца круга, на проигрыш — красная и стекает */
+/** Кольцо шанса между чёрным центром и вращающимся кольцом: жидкость в стеклянном канале, заполнена от верха по часовой на шанс.
+    Градиент вдоль заполнения, яркая «голова», переливы и пузырьки. На выигрыш — зелёная, на проигрыш — красная, заливка остаётся на шансе */
 function LiquidRing({p, phase}: {p: number; phase: Phase}) {
   return (
     <div className={clsx('lr', 'lr-' + phase, p <= 0.05 && 'lr-empty')} style={{'--lp': Math.max(0, Math.min(100, p))} as any} aria-hidden>
