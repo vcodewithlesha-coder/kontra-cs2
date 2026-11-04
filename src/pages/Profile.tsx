@@ -11,10 +11,12 @@ import {ACCENTS, BADGES, COVERS, FRAMES, MAX_SHOW_BADGES, MAX_SHOWCASE, MODE_LAB
 import ItemCard from '../components/ItemCard';
 import {I, SteamLogo} from '../components/Icons';
 import {Counter, Lever, Seg, copy, Rays} from '../components/ui';
+import {BG_KINDS} from '../components/BgShader';
 import {Avatar, Badge, PlayerRow, badgeDef, coverProps, type Card} from '../components/Social';
 import {rub, dateRu, dateTime, num, ago} from '../lib/format';
 import {sfx} from '../lib/sound';
 import NotFound from './NotFound';
+import {siteUrl} from '../lib/net';
 
 const ST_LABEL: Record<ItemStatus, string> = {owned: '', sold: 'Продан', withdrawn: 'Выведен', withdrawing: 'В пути', burned: 'Сгорел', used: 'Обменян'};
 const TABS = [{v: 'inventory', l: 'Склад'}, {v: 'withdrawals', l: 'Выводы'}, {v: 'deposits', l: 'Пополнения'}, {v: 'history', l: 'История'}, {v: 'friends', l: 'Друзья'},
@@ -228,7 +230,7 @@ function BadgesGrid({pub}: {pub: Pub | null | undefined}) {
 }
 
 /* ---------- оформление профиля ---------- */
-const lockText = (x: {lv?: number; badge?: string}) => (x.badge ? `Значок «${badgeDef(x.badge)?.name}»` : `Уровень ${x.lv}`);
+const lockText = (x: {lv?: number; badge?: string; u?: string}) => (x.u ? 'Награда сезонного пропуска' : x.badge ? `Значок «${badgeDef(x.badge)?.name}»` : `Уровень ${x.lv}`);
 function Customize({pub, onSaved}: {pub: Pub | null | undefined; onSaved: () => void}) {
   const s = useStore();
   const p = s.profile;
@@ -274,9 +276,9 @@ function Customize({pub, onSaved}: {pub: Pub | null | undefined; onSaved: () => 
         <h4>Обложка</h4>
         <div className="cz-covers">
           {COVERS.map((c) => {
-            const ok = unlocked(c, level, earned);
+            const ok = unlocked(c, level, earned, p.unlocks);
             return <button key={c.id} className={clsx('cz-cv', d.cover === c.id && 'on', !ok && 'lock')} onClick={() => ok ? up({cover: c.id}) : useUI.getState().toast('Откроется: ' + lockText(c), 'info')}>
-              <div {...coverProps(c.id)} /><span>{c.name}</span>{!ok && <em><I.lock />{lockText(c)}</em>}
+              <div {...coverProps(c.id)} /><span>{c.name}{c.live && <i className="cz-live">LIVE</i>}</span>{!ok && <em><I.lock />{lockText(c)}</em>}
             </button>;
           })}
         </div>
@@ -286,7 +288,7 @@ function Customize({pub, onSaved}: {pub: Pub | null | undefined; onSaved: () => 
         <h4>Рамка аватара</h4>
         <div className="cz-frames">
           {FRAMES.map((f) => {
-            const ok = unlocked(f, level, earned);
+            const ok = unlocked(f, level, earned, p.unlocks);
             return <button key={f.id} className={clsx('cz-fr', d.frame === f.id && 'on', !ok && 'lock')} onClick={() => ok ? up({frame: f.id}) : useUI.getState().toast('Откроется: ' + lockText(f), 'info')}>
               <Avatar src={user.avatar} frame={f.id} size={64} /><span>{f.name}</span>{!ok && <em><I.lock />{lockText(f)}</em>}
             </button>;
@@ -540,7 +542,9 @@ function Settings() {
     <div className="panel glass pf-set">
       <div className="set-r"><div><b>Звуки</b><small className="mu">Тиканье рулетки, монеты, сирены</small></div><Lever on={st.sound} onChange={(v) => set({sound: v})}>{st.sound ? 'Вкл' : 'Выкл'}</Lever></div>
       <div className="set-r"><div><b>Быстрое открытие</b><small className="mu">Рулетка крутится в 3 раза быстрее</small></div><Lever on={st.fast} onChange={(v) => set({fast: v})}>{st.fast ? 'Вкл' : 'Выкл'}</Lever></div>
-      <div className="set-r"><div><b>Заставки редких дропов</b><small className="mu">Видео перед «Тайным», ★ и контрабандой</small></div><Lever on={st.anim} onChange={(v) => set({anim: v})}>{st.anim ? 'Вкл' : 'Выкл'}</Lever></div>
+      <div className="set-r"><div><b>Эффекты редких дропов</b><small className="mu">Заставки перед «Тайным», ★ и контрабандой, вспышки побед и частицы ивентов</small></div><Lever on={st.anim} onChange={(v) => set({anim: v})}>{st.anim ? 'Вкл' : 'Выкл'}</Lever></div>
+      <div className="set-r set-bg"><div><b>Фон сайта</b><small className="mu">Живой фон на WebGL. Выберите «Статичный», если устройство греется</small></div>
+        <div className="bgk">{BG_KINDS.map((b) => <button key={b.v} className={clsx('bgk-b', 'bgk-' + b.v, st.bg === b.v && 'on')} onClick={() => set({bg: b.v})}><i />{b.l}</button>)}</div></div>
       <div className="set-r"><div><b>Client seed</b><small className="mu">Влияет на результат каждого открытия</small></div>
         <div className="row"><input className="field" value={c} onChange={(e) => setC(e.target.value)} style={{width: 200}} /><button className="btn btn-sm btn-ghost" onClick={() => api('/fair/client', {client: c}).then(() => useUI.getState().toast('Client seed обновлён, выдан новый server seed', 'ok'), errToast)}>Сохранить</button></div></div>
       <div className="set-r"><div><b>Выйти из аккаунта</b><small className="mu">Баланс и инвентарь хранятся на сервере — войдите снова с любого устройства</small></div><button className="btn btn-sm btn-line" onClick={() => { logout(); nav('/'); }}>Выйти</button></div>
@@ -595,7 +599,7 @@ export function UserPage() {
         </>}
         side={p.relation === 'self' ? <div className="pf-bal"><Link to="/profile/customize" className="btn btn-line btn-sm"><I.pen className="ico" />Оформление</Link></div>
           : <div className="pf-bal pf-rel"><RelBtn big rel={p.relation} busy={busy === p.id} onAct={(a) => act(p.id, a)} />
-            <button className="iconbtn" title="Скопировать ссылку на профиль" onClick={() => { copy(location.origin + '/user/' + p.id); useUI.getState().toast('Ссылка скопирована', 'ok'); }}><I.link className="ico" /></button></div>} />
+            <button className="iconbtn" title="Скопировать ссылку на профиль" onClick={() => { copy(siteUrl('/user/' + p.id)); useUI.getState().toast('Ссылка скопирована', 'ok'); }}><I.link className="ico" /></button></div>} />
       <div className="pf-grid">
         <aside className="pf-side">
           <div className="panel glass pf-box"><div className="label">Досье</div><Dossier rows={rows} /></div>
