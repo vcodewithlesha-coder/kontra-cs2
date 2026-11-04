@@ -17,6 +17,7 @@ import {Counter, Lever, SecH, Seg, Ava, Rays} from '../components/ui';
 import {rub} from '../lib/format';
 import {sfx} from '../lib/sound';
 import {confetti} from '../lib/fx';
+import {dropFx, fxTier, type FxTier} from '../lib/dropfx';
 import NotFound from './NotFound';
 
 function PlayersMini({b}: {b: Battle}) {
@@ -268,6 +269,9 @@ function ArenaView({id}: {id: string}) {
     if (b.winners?.includes(meIdx)) {
       const take = b.mode === '2v2' ? b.drops.flatMap((r) => [r[meIdx], r[(meIdx + 2) % 4]]) : b.drops.flat();
       sfx.win(6); confetti();
+      const RANK: FxTier[] = ['win', 'pink', 'red', 'gold'];
+      const fx = take.reduce<FxTier>((a, s) => { const t = fxTier(s); return t && RANK.indexOf(t) > RANK.indexOf(a) ? t : a; }, 'win');
+      dropFx(fx, {label: 'Победа'});
       useUI.getState().toast(`Победа! ${take.length} предметов на ${rub(take.reduce((a, s) => a + SKIN[s].price, 0))} — в инвентаре`, 'gold');
     } else sfx.lose();
     // eslint-disable-next-line react-hooks/exhaustive-deps

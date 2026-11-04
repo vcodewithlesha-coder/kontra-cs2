@@ -36,7 +36,9 @@ async function startEmbedded() {
 
 export async function initDb() {
   const url = process.env.DATABASE_URL || (await startEmbedded());
-  pool = new pg.Pool({connectionString: url, max: 12});
+  // облачные базы (Render external, Neon, Supabase) просят SSL: DATABASE_SSL=1
+  const ssl = /^(1|true|require)$/i.test(process.env.DATABASE_SSL || '') ? {rejectUnauthorized: false} : undefined;
+  pool = new pg.Pool({connectionString: url, max: Number(process.env.PG_POOL) || 12, ssl});
   pool.on('error', (e) => console.error('[db] pool', e.message));
   await pool.query('select 1');
   console.log('[db] PostgreSQL:', process.env.DATABASE_URL ? url.replace(/:[^:@/]+@/, ':***@') : `встроенный, порт ${process.env.PG_PORT || 5433}`);

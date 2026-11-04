@@ -1,4 +1,5 @@
 import {useStore, useUI, type Me} from '../store';
+import {apiUrl, creds, headers, setToken} from './net';
 
 /* Все запросы к серверу идут через api(): JSON, cookie-сессия и заголовок x-kontra (защита от CSRF).
    Если в ответе есть свежий снимок аккаунта `me` — он сразу применяется (кроме defer: тогда его применит сама страница после анимации). */
@@ -11,7 +12,7 @@ export async function api<T = any>(path: string, body?: unknown, o: Opt = {}): P
   const method = o.method || (body === undefined ? 'GET' : 'POST');
   let res: Response;
   try {
-    res = await fetch('/api' + path, {method, credentials: 'same-origin', headers: {'content-type': 'application/json', 'x-kontra': '1'},
+    res = await fetch(apiUrl(path), {method, credentials: creds, headers: headers(),
       body: body === undefined || method === 'GET' ? undefined : JSON.stringify(body)});
   } catch {
     throw new ApiError('Нет связи с сервером. Проверьте, что он запущен', 0);
@@ -21,6 +22,7 @@ export async function api<T = any>(path: string, body?: unknown, o: Opt = {}): P
     if (res.status === 401) useStore.getState().applyMe(null, true);
     throw new ApiError(json?.error || `Ошибка ${res.status}`, res.status);
   }
+  if (json?.token) setToken(json.token); // API на другом домене: сессия — токеном
   if (json && 'me' in json && !o.defer) useStore.getState().applyMe(json.me, true);
   return json;
 }

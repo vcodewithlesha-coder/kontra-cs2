@@ -12,6 +12,7 @@ import {api, errToast} from '../lib/api';
 import {CTR_MAX, CTR_MIN} from '../lib/rules';
 import {sfx} from '../lib/sound';
 import {confetti, burst} from '../lib/fx';
+import {dropFx, fxTier} from '../lib/dropfx';
 
 type Phase = 'idle' | 'sign' | 'press' | 'done';
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -67,6 +68,7 @@ export default function Contracts() {
     setPhase('done');
     sfx.win(RARITY[SKIN[r.skin].rarity].tier);
     if (SKIN[r.skin].price > sum) confetti();
+    setTimeout(() => dropFx(fxTier(r.skin), {el: document.querySelector('.ctr-res, .cd-mp')}), 120);
     setSel([]);
   };
   const again = () => { setPhase('idle'); setRes(null); sig.current?.clear(); };

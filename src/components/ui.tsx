@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {motion} from 'framer-motion';
+import {createPortal} from 'react-dom';
 import {I} from './Icons';
 import {num, rub} from '../lib/format';
 import {sfx} from '../lib/sound';
@@ -50,7 +51,8 @@ export function Modal({children, onClose, w = 560, className, hz}: {children: Re
     document.body.style.overflow = 'hidden';
     return () => { removeEventListener('keydown', k); document.body.style.overflow = ''; };
   }, [onClose]);
-  return (
+  // портал в <body>: окно не обрезается панелями с transform / clip-path (админка, карточки)
+  return createPortal(
     <motion.div className="ov" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <motion.div className={'mw ' + (className || '')} style={{'--mw': w + 'px'} as any} initial={{y: 40, scale: 0.95, opacity: 0}} animate={{y: 0, scale: 1, opacity: 1}} exit={{y: 24, scale: 0.97, opacity: 0}} transition={{type: 'spring', stiffness: 320, damping: 28}}>
         <div className="panel glass grain mw-p">
@@ -59,7 +61,8 @@ export function Modal({children, onClose, w = 560, className, hz}: {children: Re
           {children}
         </div>
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }
 

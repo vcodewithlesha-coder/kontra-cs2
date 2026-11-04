@@ -12,6 +12,7 @@ import {gameRoutes, startWithdrawWorker} from './game';
 import {battleRoutes, startBattles, views} from './battles';
 import {adminRoutes} from './admin';
 import {socialRoutes} from './social';
+import {seasonRoutes} from './season';
 import {catalogGz, catalogJson, setCatalog} from './catalogLive';
 
 export async function start() {
@@ -21,10 +22,26 @@ export async function start() {
   const app = express();
   app.set('trust proxy', true);
   app.disable('x-powered-by');
+  // фронтенд на другом домене (GitHub Pages): разрешаем только перечисленные адреса. Cookie между доменами не нужны — там вход по токену
+  const allow = new Set([...(process.env.CORS_ORIGINS || '').split(/[,\s]+/), process.env.FRONTEND_URL || ''].filter(Boolean).map((o) => { try { return new URL(o).origin; } catch { return ''; } }).filter(Boolean));
+  if (allow.size) {
+    app.use((req, res, next) => {
+      const o = req.get('origin');
+      if (o && allow.has(o)) {
+        res.set({'access-control-allow-origin': o, vary: 'Origin', 'access-control-allow-headers': 'content-type, x-kontra, x-kontra-bearer, authorization',
+          'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS', 'access-control-max-age': '600'});
+        if (req.method === 'OPTIONS') return res.sendStatus(204);
+      }
+      next();
+    });
+    console.log('[kontra] CORS: фронтенд с', [...allow].join(', '));
+  }
+  // проверка живости для хостинга (Render, Docker healthcheck)
+  app.get('/api/health', (_req, res) => { res.json({ok: true}); });
   app.use('/api/admin/upload', express.json({limit: '4mb'}));
   app.use(express.json({limit: '300kb'}));
   app.use('/api', session, csrf);
-  app.use('/api', authRoutes(), gameRoutes(catalogGz, catalogJson), battleRoutes(), socialRoutes(), adminRoutes());
+  app.use('/api', authRoutes(), gameRoutes(catalogGz, catalogJson), battleRoutes(), socialRoutes(), seasonRoutes(), adminRoutes());
   // картинки, загруженные в админке (свои кейсы и скины)
   app.use('/uploads', express.static(path.join(ROOT, 'data', 'uploads'), {maxAge: '7d', fallthrough: false}));
   app.use('/api', (_req, res) => { res.status(404).json({error: 'Не найдено'}); });

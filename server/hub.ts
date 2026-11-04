@@ -2,7 +2,7 @@ import type http from 'node:http';
 import {WebSocketServer, type WebSocket} from 'ws';
 import {q} from './db';
 import {cfg, priceOf, publicCfg, snapshot} from './core';
-import {uidFromCookie} from './auth';
+import {uidFromCookie, uidFromToken} from './auth';
 import {ms, pick} from './util';
 import {CASES, CASE} from '../src/data/catalog';
 import {BOTS} from '../src/data/bots';
@@ -82,7 +82,9 @@ export async function startHub(server: http.Server) {
 
   server.on('upgrade', async (req, sock, head) => {
     if (!req.url?.startsWith('/ws')) return sock.destroy();
-    const s = await uidFromCookie(req.headers.cookie).catch(() => undefined);
+    // фронтенд на другом домене передаёт токен сессии в ?t= (cookie туда не доходят)
+    const qt = new URL(req.url, 'http://x').searchParams.get('t')?.slice(0, 128);
+    const s = await (qt ? uidFromToken(qt) : uidFromCookie(req.headers.cookie)).catch(() => undefined);
     wss.handleUpgrade(req, sock, head, (ws: Sock) => {
       ws.uid = s?.uid;
       ws.alive = true;

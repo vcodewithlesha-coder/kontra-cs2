@@ -58,7 +58,8 @@ export const B_MAX_ROUNDS = 10;
 // ---------- профиль: значки (достижения), рамки аватара, обложки ----------
 /** Статистика для значков — считается на сервере, показывается в профиле */
 export type BadgeStats = {opened: number; battlesWon: number; upgradesWon: number; contracts: number; deposited: number; withdrawn: number; level: number; days: number;
-  friends: number; refs: number; seals: number; knives: number; sniper: number; partner: boolean; admin: boolean};
+  friends: number; refs: number; seals: number; knives: number; sniper: number; partner: boolean; admin: boolean;
+  seasonTier: number; unique: number; lucky: number; pass: boolean; festive: boolean; patron: boolean};
 export type BadgeDef = {id: string; name: string; desc: string; icon: string; hue: string; stat?: keyof BadgeStats; steps?: [number, number, number]; flag?: keyof BadgeStats};
 /** steps — пороги бронзы / серебра / золота. flag — особый значок (есть или нет) */
 export const BADGES: BadgeDef[] = [
@@ -75,6 +76,12 @@ export const BADGES: BadgeDef[] = [
   {id: 'blade', name: 'Холодное оружие', desc: 'Выбить ★ нож или перчатки', icon: 'bolt', hue: '#ffc233', stat: 'knives', steps: [1, 10, 50]},
   {id: 'seal', name: 'Золотая пломба', desc: 'Сорвать Золотую пломбу', icon: 'shield', hue: '#ffc233', flag: 'seals'},
   {id: 'sniper', name: 'Снайпер', desc: 'Выиграть апгрейд с шансом ниже 10%', icon: 'fire', hue: '#ff4651', flag: 'sniper'},
+  {id: 'seasoned', name: 'Сезонник', desc: 'Пройти уровни сезонного пропуска', icon: 'trophy', hue: '#ff5a1f', stat: 'seasonTier', steps: [5, 15, 30]},
+  {id: 'collector', name: 'Коллекционер', desc: 'Выбить разных скинов', icon: 'box', hue: '#2aabee', stat: 'unique', steps: [10, 60, 250]},
+  {id: 'lucky', name: 'Везунчик', desc: 'Выбить скин в 10 раз дороже кейса', icon: 'star', hue: '#3be38b', flag: 'lucky'},
+  {id: 'pass', name: 'Пропуск сезона', desc: 'Награда сезонного пропуска', icon: 'medal', hue: '#ff8a00', flag: 'pass'},
+  {id: 'patron', name: 'Премиум-пропуск', desc: 'Купить премиум-трек сезона', icon: 'stamp', hue: '#ffc233', flag: 'patron'},
+  {id: 'festive', name: 'Праздничный', desc: 'Открыть ивент-кейс во время ивента', icon: 'gift', hue: '#7fd8ff', flag: 'festive'},
   {id: 'media', name: 'Медиа-партнёр', desc: 'Официальный партнёр KONTRA', icon: 'film', hue: '#d32ce6', flag: 'partner'},
   {id: 'staff', name: 'Команда KONTRA', desc: 'Администрация сайта', icon: 'gear', hue: '#ff5a1f', flag: 'admin'},
 ];
@@ -88,21 +95,30 @@ export function badgeTier(b: BadgeDef, s: BadgeStats) {
 export const earnedBadges = (s: BadgeStats) => BADGES.map((b) => ({id: b.id, tier: badgeTier(b, s)})).filter((x) => x.tier > 0);
 export const MAX_SHOW_BADGES = 4, MAX_SHOWCASE = 3;
 
-/** Рамки аватара: открываются уровнем или значком */
-export const FRAMES: {id: string; name: string; lv?: number; badge?: string}[] = [
+/** Что открывает рамку/обложку: уровень (lv), значок (badge) или награда сезона/ивента (u — ключ в users.unlocks) */
+export type Unlockable = {id: string; name: string; lv?: number; badge?: string; u?: string; live?: boolean};
+/** Рамки аватара: открываются уровнем, значком или сезонным пропуском */
+export const FRAMES: Unlockable[] = [
   {id: 'none', name: 'Без рамки'}, {id: 'steel', name: 'Сталь', lv: 1}, {id: 'bronze', name: 'Бронза', lv: 5}, {id: 'silver', name: 'Серебро', lv: 10},
   {id: 'gold', name: 'Золото', lv: 20}, {id: 'plasma', name: 'Плазма', lv: 30}, {id: 'seal', name: 'Пломба', badge: 'seal'}, {id: 'blade', name: 'Клинок', badge: 'blade'},
   {id: 'media', name: 'Медиа', badge: 'media'}, {id: 'staff', name: 'Команда', badge: 'staff'},
+  {id: 'neon', name: 'Неон', lv: 15}, {id: 'inferno', name: 'Инферно', lv: 40}, {id: 'toxic', name: 'Токсик', badge: 'collector'}, {id: 'void', name: 'Бездна', badge: 'lucky'},
+  {id: 'frost', name: 'Иней', u: 'f:frost'}, {id: 'prism', name: 'Призма', u: 'f:prism'}, {id: 'crown', name: 'Корона', u: 'f:crown'},
 ];
-/** Обложки профиля */
-export const COVERS: {id: string; name: string; lv?: number; badge?: string}[] = [
+/** Обложки профиля: картинки, градиенты g-* и живые (анимированные) lv-* */
+export const COVERS: Unlockable[] = [
   {id: 'port', name: 'Порт'}, {id: 'battles', name: 'Арена', lv: 3}, {id: 'upgrade', name: 'Мастерская', lv: 5}, {id: 'rare-red', name: 'Код красный', lv: 10},
   {id: 'rare-gold', name: 'Код золотой', lv: 20}, {id: 'seal', name: 'Пломба', badge: 'seal'},
   {id: 'g-ember', name: 'Угли', lv: 2}, {id: 'g-ice', name: 'Лёд', lv: 4}, {id: 'g-toxic', name: 'Токсик', lv: 8}, {id: 'g-void', name: 'Пустота', lv: 15},
+  {id: 'lv-ember', name: 'Живые угли', lv: 6, live: true}, {id: 'lv-synth', name: 'Синтвейв', lv: 12, live: true}, {id: 'lv-lava', name: 'Лава', lv: 25, live: true},
+  {id: 'lv-aurora', name: 'Северное сияние', u: 'c:lv-aurora', live: true}, {id: 'lv-nebula', name: 'Туманность', u: 'c:lv-nebula', live: true},
+  {id: 'lv-storm', name: 'Гроза', u: 'c:lv-storm', live: true}, {id: 'lv-matrix', name: 'Код', u: 'c:lv-matrix', live: true},
 ];
 export const ACCENTS = ['#ff7a1a', '#ff4651', '#ffc233', '#3be38b', '#2aabee', '#9a6bff', '#d32ce6', '#e8e9ec'];
-export const unlocked = (x: {lv?: number; badge?: string}, level: number, badges: {id: string}[]) =>
-  (!x.lv || level >= x.lv) && (!x.badge || badges.some((b) => b.id === x.badge));
+export const unlocked = (x: {lv?: number; badge?: string; u?: string}, level: number, badges: {id: string}[], unlocks: string[] = []) =>
+  (!x.lv || level >= x.lv) && (!x.badge || badges.some((b) => b.id === x.badge)) && (!x.u || unlocks.includes(x.u));
+/** Ключ награды в users.unlocks: f:рамка, c:обложка, b:значок */
+export const unlockKey = (k: 'frame' | 'cover' | 'badge', v: string) => ({frame: 'f:', cover: 'c:', badge: 'b:'})[k] + v;
 
 // ---------- рефералка / партнёрка ----------
 /** % с пополнений приглашённых — растёт с числом приглашённых, которые пополняли баланс. Медиа-партнёрам админ ставит свой % */

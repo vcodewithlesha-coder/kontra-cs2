@@ -12,6 +12,13 @@ import {refreshCatalog} from './catalogLive';
 import {BASE, CASE, SKIN, WEARS} from '../src/data/catalog';
 import {REF_CODE_RE, levelInfo} from '../src/lib/rules';
 import {token} from './util';
+import {cleanEvent, cleanSeason} from '../src/lib/season';
+
+/** Ссылка баннера: путь нашего сайта или https-адрес */
+const cleanLink = (v: unknown) => { const s = str(v, 300).trim(); return /^\/(?![\/\\])/.test(s) || /^https:\/\/[\w.-]+/i.test(s) ? s : ''; };
+/** Картинка: загруженная (uploads/…), из сборки (hero/, cases/, skins/, fx/) или https */
+const cleanImg = (v: unknown) => { const s = str(v, 300).trim(); return /^(uploads|hero|cases|skins|fx|brand)\/[\w./-]+$/.test(s) && !s.includes('..') || /^https:\/\//i.test(s) ? s : ''; };
+const cleanDate = (v: unknown) => (v && !isNaN(Date.parse(String(v))) ? new Date(String(v)) : null);
 
 /** Журнал действий администраторов */
 const audit = (req: express.Request, action: string, data: Record<string, unknown> = {}) =>
@@ -102,6 +109,9 @@ export function adminRoutes() {
       else if (k === 'seal') v = Math.min(0.2, Math.max(0, num(v, 0.04)));
       else if (k === 'notice') v = str(v, 300);
       else if (k === 'refBonus') v = Math.min(100, Math.max(0, Math.round(num(v, 10))));
+      else if (k === 'steamMode') v = v === 'openid' ? 'openid' : 'demo';
+      else if (k === 'event') v = cleanEvent(v);
+      else if (k === 'season') { v = cleanSeason(v); if (!(v as any)?.tiers.length) bad('В сезоне должен быть хотя бы один уровень'); }
       else v = !!v;
       await q('insert into settings(key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [col, JSON.stringify(v)]);
     }
@@ -109,6 +119,35 @@ export function adminRoutes() {
     pushCfg();
     audit(req, 'settings', b);
     res.json({cfg});
+  });
+
+  /* ---------------- баннеры на главной ---------------- */
+  r.get('/admin/banners', (_req, res) => { res.json({list: cfg.banners}); });
+  r.post('/admin/banners', async (req, res) => {
+    const b = req.body || {};
+    const title = str(b.title, 80).trim();
+    if (!title) bad('Введите заголовок баннера');
+    const color = /^#[0-9a-f]{6}$/i.test(String(b.color)) ? String(b.color) : '#ff5a1f';
+    const vals = [title, str(b.sub, 200).trim(), cleanImg(b.img), cleanLink(b.link), str(b.btn, 30).trim(), color, Math.round(num(b.sort, 0)), b.active !== false, cleanDate(b.starts), cleanDate(b.ends)];
+    const id = Math.round(num(b.id, 0));
+    if (id) {
+      const u = await one(pool, `update banners set title = $2, sub = $3, img = $4, link = $5, btn = $6, color = $7, sort = $8, active = $9, starts_at = $10, ends_at = $11 where id = $1 returning id`, [id, ...vals]);
+      if (!u) bad('Баннер не найден', 404);
+    } else {
+      if ((await one(pool, 'select count(*)::int n from banners'))!.n >= 20) bad('Не больше 20 баннеров');
+      await q('insert into banners(title, sub, img, link, btn, color, sort, active, starts_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', vals);
+    }
+    await loadCfg();
+    pushCfg();
+    audit(req, id ? 'banner~' : 'banner+', {id, title});
+    res.json({list: cfg.banners});
+  });
+  r.delete('/admin/banners/:id', async (req, res) => {
+    await q('delete from banners where id = $1', [Math.round(num(req.params.id, 0))]);
+    await loadCfg();
+    pushCfg();
+    audit(req, 'banner-', {id: req.params.id});
+    res.json({list: cfg.banners});
   });
 
   r.get('/admin/cases', async (_req, res) => {

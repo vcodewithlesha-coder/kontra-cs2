@@ -17,6 +17,7 @@ import {rub, num, ago, pct} from '../lib/format';
 import {api, errToast} from '../lib/api';
 import {sfx} from '../lib/sound';
 import {burst, confetti} from '../lib/fx';
+import {dropFx, fxTier, type FxTier} from '../lib/dropfx';
 import NotFound from './NotFound';
 
 type Res = {skin: string; src: SrcType; uid?: string; sold?: boolean};
@@ -161,7 +162,14 @@ function CaseView({id}: {id: string}) {
     const lvl = Math.max(...res.map((r) => (r.src === 'gold' ? 3 : wowOf(r.skin))));
     const total = res.reduce((a, r) => a + SKIN[r.skin].price, 0);
     sfx.win(total >= price * n ? Math.max(3, tierOf(best.skin)) : Math.min(2, tierOf(best.skin)));
+    // уровень эффекта — по самому редкому дропу; золотая печать всегда «золото»
+    const RANK: FxTier[] = ['pink', 'red', 'gold'];
+    const fx = res.reduce<FxTier | null>((a, r) => {
+      const t = r.src === 'gold' ? 'gold' : fxTier(r.skin);
+      return t && (!a || RANK.indexOf(t) > RANK.indexOf(a)) ? t : a;
+    }, null);
     setTimeout(() => {
+      if (fx) dropFx(fx, {el: document.querySelector('.cp-res')});
       if (lvl >= 3) confetti(['#ffc233', '#fff4cf', '#ff8a00', '#ffffff']);
       else if (lvl >= 1) burst({x: innerWidth / 2, y: innerHeight * 0.45, colors: ['#fff', RARITY[SKIN[best.skin].rarity].color], n: lvl >= 2 ? 110 : 70, speed: 12});
     }, 250);

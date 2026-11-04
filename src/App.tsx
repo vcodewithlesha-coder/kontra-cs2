@@ -21,6 +21,10 @@ import Support from './pages/Support';
 import Admin from './pages/Admin';
 import Partner, {RefLanding} from './pages/Partner';
 import NotFound from './pages/NotFound';
+import Top from './pages/Top';
+import SeasonPage from './pages/Season';
+import {EventFx, EventStrip} from './components/Events';
+import {BASE_PATH} from './lib/net';
 import {BattlesList, BattleCreate, Arena} from './pages/Battles';
 import {useStore} from './store';
 
@@ -42,7 +46,9 @@ function Shell() {
   return (
     <>
       <BgShader />
+      <EventFx />
       <Header />
+      {!isAdmin && <EventStrip />}
       {notice && <div className="notice">{notice}</div>}
       {!isAdmin && <LiveFeed />}
       <motion.main className="page" key={pageKey(loc.pathname)} initial={{opacity: 0, y: 16}} animate={{opacity: 1, y: 0}} transition={{duration: 0.35, ease: [0.2, 0.8, 0.2, 1]}}>
@@ -63,6 +69,8 @@ function Shell() {
           <Route path="/user/:id/:tab" element={<UserPage />} />
           <Route path="/partner" element={<Partner />} />
           <Route path="/r/:code" element={<RefLanding />} />
+          <Route path="/top" element={<Top />} />
+          <Route path="/season" element={<SeasonPage />} />
           <Route path="/fair" element={<Fair />} />
           <Route path="/support" element={<Support />} />
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
@@ -82,7 +90,7 @@ function Shell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={BASE_PATH || undefined}>
       <Shell />
     </BrowserRouter>
   );

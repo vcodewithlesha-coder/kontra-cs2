@@ -63,3 +63,24 @@ r = await api('/friends/' + fid, {action: 'accept'}); console.log('accept', r.re
 r = await api('/ref'); console.log('ref after', r.refs, r.active, r.balance, r.list?.[0]?.brought);
 if (r.balance >= 1) { r = await api('/ref/claim', {}); console.log('claim ref', r.got); }
 r = await api('/users?q=' + LG2.slice(0, 8)); console.log('search', r.list?.length);
+
+// --- v5: сезонный пропуск, топ, баннеры ---
+const raw = async (path, body, method, ck = cookie) => { const x = await fetch(B + path, {method: method || (body ? 'POST' : 'GET'), headers: {'content-type': 'application/json', 'x-kontra': '1', cookie: ck}, body: body ? JSON.stringify(body) : undefined}); return {status: x.status, j: await x.json().catch(() => ({}))}; };
+const check = (ok, label) => { console.log(ok ? 'OK  ' : 'FAIL', label); if (!ok) process.exitCode = 1; };
+check((await raw('/health')).j.ok === true, 'health');
+let s5 = (await api('/state')).me.season; console.log('season', s5?.id, 'xp', s5?.xp, 'tier', s5?.tier, 'prem', s5?.prem);
+for (let i = 0; i < 4 && (s5?.tier || 0) < 2; i++) { await api('/cases/kiosk/open', {n: 5, fast: true}); s5 = (await api('/state')).me.season; }
+console.log('season after opens', s5?.xp, 'tier', s5?.tier);
+let rr = await raw('/season/claim', {tier: 1, track: 'prem'}); check(rr.status === 402, 'prem claim без премиума → 402 (' + rr.status + ')');
+const race = await Promise.all([raw('/season/claim', {tier: 1, track: 'free'}), raw('/season/claim', {tier: 1, track: 'free'}), raw('/season/claim', {tier: 1, track: 'free'})]);
+check(race.filter((x) => x.status === 200).length === 1, 'двойной claim одновременно → ровно 1 успех (' + race.map((x) => x.status).join(',') + ')');
+rr = await raw('/season/claim', {tier: 99, track: 'free'}); check(rr.status === 400, 'несуществующий уровень → 400');
+rr = await raw('/season/premium', {}); check(rr.status === 200 && rr.j.me.season.prem, 'покупка премиума');
+rr = await raw('/season/premium', {}); check(rr.status === 400, 'повторная покупка премиума → 400');
+rr = await raw('/season/claim', {all: true}); check(rr.status === 200 && rr.j.got.length >= 1, 'забрать всё: ' + rr.j.got?.map((g) => g.tier + g.track).join(','));
+rr = await raw('/season/claim', {all: true}); check(rr.status === 400, 'забрать всё повторно → 400');
+for (const by of ['won', 'best', 'upgrades', 'opened', 'xp', 'season']) { rr = await raw('/top?by=' + by + '&period=week'); check(rr.status === 200 && Array.isArray(rr.j.list), 'top ' + by + ' (' + rr.j.list?.length + ', me ' + (rr.j.me?.rank ?? '—') + ')'); }
+rr = await raw('/top?by=;drop table&period=xx'); check(rr.status === 200 && rr.j.by === 'won', 'top с мусорными параметрами → по умолчанию');
+rr = await raw('/admin/banners'); check(rr.status === 403, 'баннеры для не-админа → 403 (' + rr.status + ')');
+rr = await raw('/admin/settings', {event: {theme: 'winter', on: true}}); check(rr.status === 403, 'ивент для не-админа → 403 (' + rr.status + ')');
+rr = await raw('/season/claim', {tier: 1, track: 'free'}, 'POST', ''); check(rr.status === 401, 'claim без входа → 401 (' + rr.status + ')');
