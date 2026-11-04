@@ -14,6 +14,8 @@ import {adminRoutes} from './admin';
 import {socialRoutes} from './social';
 import {seasonRoutes} from './season';
 import {catalogGz, catalogJson, setCatalog} from './catalogLive';
+import {startPriceSync} from './prices';
+import {startBackups} from './backup';
 
 export async function start() {
   await loadCfg();
@@ -68,6 +70,8 @@ export async function start() {
   setBattlesView(views);
   await startBattles();
   startWithdrawWorker();
+  startPriceSync();
+  startBackups();
 
   const port = +(process.env.PORT || 3000);
   const host = process.env.HOST || '0.0.0.0';

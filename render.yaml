@@ -34,6 +34,19 @@ services:
         sync: false
       - key: STEAM_API_KEY
         sync: false
+      # цены скинов со Skinport: раз в 6 ч (0 — выключить)
+      - key: PRICE_SYNC_HOURS
+        value: "6"
+      # резервные копии: диск бесплатного Render очищается при каждом деплое/перезапуске —
+      # включите отправку копий в Telegram (токен бота + id чата) или скачивайте их из админки
+      - key: BACKUP_HOURS
+        value: "24"
+      - key: BACKUP_PASSWORD
+        sync: false
+      - key: BACKUP_TG_TOKEN
+        sync: false
+      - key: BACKUP_TG_CHAT
+        sync: false
 databases:
   - name: kontra-db
     plan: free

@@ -52,6 +52,8 @@ export async function seedCatalog() {
     }
     await c.query("insert into settings(key, value) values ('catalog_hash', $1), ('catalog_updated', $2) on conflict (key) do update set value = excluded.value",
       [JSON.stringify(hash), JSON.stringify(R.updated || new Date().toISOString().slice(0, 10))]);
+    // цены из файла каталога старее рыночных — автообновление цен подтянет свежие при ближайшей проверке
+    await c.query("insert into settings(key, value) values ('prices_stale', 'true') on conflict (key) do update set value = excluded.value");
   });
   console.log(`[db] каталог импортирован: ${R.skins.length} скинов, ${R.cases.length} кейсов (${Date.now() - t0} мс)`);
 }

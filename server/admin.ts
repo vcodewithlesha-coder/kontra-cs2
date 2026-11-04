@@ -13,6 +13,8 @@ import {BASE, CASE, SKIN, WEARS} from '../src/data/catalog';
 import {REF_CODE_RE, levelInfo} from '../src/lib/rules';
 import {token} from './util';
 import {cleanEvent, cleanSeason} from '../src/lib/season';
+import {priceSyncRunning, priceSyncState, syncHours, syncPrices} from './prices';
+import {BACKUP_DIR, backupBusy, backupCfg, backupPath, createBackup, listBackups, restoreBackup, verifyBackup} from './backup';
 
 /** Ссылка баннера: путь нашего сайта или https-адрес */
 const cleanLink = (v: unknown) => { const s = str(v, 300).trim(); return /^\/(?![\/\\])/.test(s) || /^https:\/\/[\w.-]+/i.test(s) ? s : ''; };
@@ -388,6 +390,95 @@ export function adminRoutes() {
     await refreshCatalog();
     audit(req, 'skin-', {base});
     res.json({ok: true});
+  });
+
+  /* ---------------- цены скинов: автообновление со Skinport ---------------- */
+  r.get('/admin/prices', async (_req, res) => {
+    const runs = (await q('select id, started_at, finished_at, source, ok, fetched, matched, changed, skipped, official, error from price_syncs order by id desc limit 15')).rows;
+    const last = await one(pool, 'select id, report from price_syncs where ok order by id desc limit 1');
+    const st = await priceSyncState();
+    const h = syncHours();
+    res.json({hours: h, maxJump: Math.max(1.5, Number(process.env.PRICE_MAX_JUMP) || 4), running: priceSyncRunning(), okAt: st.okAt,
+      next: h ? Math.max(Date.now(), st.okAt + h * 3600_000) : 0, report: last?.report || null, reportId: last?.id || 0,
+      runs: runs.map((x) => ({id: x.id, at: ms(x.started_at), ms: x.finished_at ? ms(x.finished_at) - ms(x.started_at) : 0, source: x.source, ok: x.ok, fetched: x.fetched,
+        matched: x.matched, changed: x.changed, skipped: x.skipped, official: x.official, error: x.error}))});
+  });
+  r.post('/admin/prices/sync', async (req, res) => {
+    if (priceSyncRunning()) bad('Обновление цен уже идёт', 409);
+    const force = req.body?.force === true;
+    const x = await syncPrices('admin', {force});
+    audit(req, 'prices', {ok: x.ok, changed: x.changed, skipped: x.skipped, official: x.official, force});
+    if (!x.ok) bad(x.error || 'Не удалось обновить цены', 502);
+    res.json(x);
+  });
+
+  /* ---------------- резервные копии базы ---------------- */
+  const fileOf = (n: unknown) => { try { return backupPath(String(n)); } catch (e: any) { return bad(e.message); } };
+  const wrap = async <T,>(fn: () => Promise<T>, status = 409) => { try { return await fn(); } catch (e: any) { return bad(String(e?.message || e), status); } };
+  r.get('/admin/backups', async (_req, res) => {
+    const log = (await q('select * from backup_log order by id desc limit 25')).rows;
+    res.json({...backupCfg(), busy: backupBusy(), files: listBackups(),
+      log: log.map((l) => ({id: l.id, at: ms(l.created_at), kind: l.kind, source: l.source, name: l.name, size: +l.size, rows: l.rows, files: l.files, ms: l.ms, ok: l.ok, error: l.error, offsite: l.offsite}))});
+  });
+  r.post('/admin/backups', async (req, res) => {
+    const b = await wrap(() => createBackup('admin'));
+    audit(req, 'backup+', {name: b.name, size: b.size});
+    res.json(b);
+  });
+  r.get('/admin/backups/:name', (req, res) => {
+    const p = fileOf(req.params.name);
+    if (!fs.existsSync(p)) bad('Файл не найден', 404);
+    audit(req, 'backup↓', {name: req.params.name});
+    res.download(p, String(req.params.name));
+  });
+  r.delete('/admin/backups/:name', async (req, res) => {
+    const p = fileOf(req.params.name);
+    if (!fs.existsSync(p)) bad('Файл не найден', 404);
+    fs.rmSync(p, {force: true});
+    audit(req, 'backup-', {name: req.params.name});
+    res.json({ok: true});
+  });
+  // загрузка файла копии (тело запроса — сам файл): сохраняем, полностью проверяем, потом его можно восстановить
+  r.post('/admin/backups/upload', async (req, res) => {
+    if (backupBusy()) bad('Копия уже создаётся или идёт восстановление', 409);
+    const max = (Number(process.env.BACKUP_MAX_MB) || 300) * 1024 * 1024;
+    fs.mkdirSync(BACKUP_DIR, {recursive: true});
+    const tmp = path.join(BACKUP_DIR, `upload-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.part`);
+    try {
+      await new Promise<void>((ok, fail) => {
+        let n = 0;
+        const out = fs.createWriteStream(tmp);
+        req.on('data', (ch: Buffer) => { n += ch.length; if (n > max) { req.destroy(); out.destroy(); fail(new Error(`Файл больше ${Math.round(max / 1048576)} МБ`)); } });
+        req.on('error', fail);
+        out.on('error', fail);
+        out.on('finish', () => ok());
+        req.pipe(out);
+      });
+      const head = Buffer.alloc(4);
+      const fd = fs.openSync(tmp, 'r'); fs.readSync(fd, head, 0, 4, 0); fs.closeSync(fd);
+      const enc = head.toString('latin1') === 'KBK1';
+      const chk = await verifyBackup(tmp, str(req.get('x-backup-password'), 200) || undefined);
+      const name = `kontra-${new Date().toISOString().replace(/[:T]/g, '-').replace(/\..+/, '')}-upload.json.gz${enc ? '.enc' : ''}`;
+      fs.renameSync(tmp, path.join(BACKUP_DIR, name));
+      audit(req, 'backup↑', {name, rows: chk.rows});
+      res.json({name, check: chk});
+    } catch (e: any) {
+      fs.rmSync(tmp, {force: true});
+      bad(String(e?.message || e));
+    }
+  });
+  r.post('/admin/backups/:name/restore', async (req, res) => {
+    if (str(req.body?.confirm, 40).trim().toUpperCase() !== 'ВОССТАНОВИТЬ') bad('Для подтверждения введите слово ВОССТАНОВИТЬ');
+    const p = fileOf(req.params.name);
+    if (!fs.existsSync(p)) bad('Файл не найден', 404);
+    const admin = req.uid;
+    const x = await wrap(() => restoreBackup(p, {pass: str(req.body?.password, 200) || undefined, source: 'admin'}));
+    // настройки и каталог — из восстановленной базы; все сессии сброшены, войти нужно заново
+    await loadCfg();
+    await refreshCatalog();
+    pushCfg();
+    await q('insert into admin_log(admin_id, action, data) select $1, $2, $3 where exists (select 1 from users where id = $1)', [admin, 'restore', JSON.stringify({name: req.params.name, rows: x.rows, safety: x.safety})]).catch(() => {});
+    res.json(x);
   });
 
   r.get('/admin/tickets', async (_req, res) => {
