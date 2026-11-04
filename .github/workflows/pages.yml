@@ -1,0 +1,47 @@
+# Фронтенд на GitHub Pages (необязательно). Сервер (API + база) всё равно нужен — например, Render (render.yaml).
+# Включение: Settings → Pages → Source: GitHub Actions; Settings → Secrets and variables → Actions → Variables:
+#   API_URL = https://kontra-xxxx.onrender.com   (адрес сервера, без / в конце)
+# А на сервере задайте FRONTEND_URL=https://<логин>.github.io/<репозиторий>/
+# Без переменной API_URL workflow ничего не публикует.
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    if: ${{ vars.API_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Сборка фронтенда
+        env:
+          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: npx tsc --noEmit && npx vite build
+      - name: SPA-маршруты (/case/…, /profile/…) и без Jekyll
+        run: cp dist/index.html dist/404.html && touch dist/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

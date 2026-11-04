@@ -28,6 +28,8 @@ export default function Footer() {
             <li><Link to="/upgrade">Апгрейд</Link></li>
             <li><Link to="/contracts">Контракты</Link></li>
             <li><Link to="/market">Маркет</Link></li>
+            <li><Link to="/season">Сезонный пропуск</Link></li>
+            <li><Link to="/top">Топ игроков</Link></li>
           </ul>
         </div>
         <div>

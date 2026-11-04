@@ -3,6 +3,7 @@ import {useBattles} from '../store/battles';
 import {api} from './api';
 import {applyCatalog} from '../data/catalog';
 import {resetOdds} from './chances';
+import {apiUrl, creds, fixUploads, headers, wsUrl} from './net';
 
 /* Живое соединение с сервером: онлайн, лента дропов, батлы, обновления аккаунта и настроек сайта.
    Переподключается само (с нарастающей паузой) — например, после перезапуска сервера. */
@@ -42,9 +43,9 @@ let catV = 0;
 async function reloadCatalog(v: number) {
   catV = v;
   try {
-    const r = await fetch('/api/catalog', {cache: 'no-store'});
+    const r = await fetch(apiUrl('/catalog'), {cache: 'no-store', credentials: creds, headers: headers(false)});
     if (!r.ok) return;
-    applyCatalog(await r.json());
+    applyCatalog(fixUploads(await r.json()));
     resetOdds();
     useStore.getState().bumpCatalog();
   } catch {}
@@ -60,7 +61,7 @@ async function syncState() {
 
 function connect() {
   clearTimeout(timer);
-  const w = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const w = new WebSocket(wsUrl());
   ws = w;
   w.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (err) { console.warn('[live]', err); } };
   w.onclose = () => {

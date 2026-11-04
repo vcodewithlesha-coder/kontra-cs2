@@ -19,13 +19,17 @@ import './styles/layout.css';
 import './styles/cards.css';
 import './styles/pages.css';
 import './styles/social.css';
+import './styles/v5.css';
+import './styles/v5b.css';
+import './styles/v5c.css';
+import {apiUrl, creds, fixUploads, headers, takeHashToken} from './lib/net';
 
 /* Запуск: сначала каталог и состояние аккаунта с сервера, потом приложение (каталог нужен модулям при импорте) */
 const splash = document.getElementById('splash')!;
 const root = createRoot(document.getElementById('root')!);
 
 async function getJson(url: string) {
-  const r = await fetch(url, {credentials: 'same-origin'});
+  const r = await fetch(apiUrl(url), {credentials: creds, headers: headers(false)});
   if (!r.ok) throw new Error(url + ' → ' + r.status);
   return r.json();
 }
@@ -33,8 +37,9 @@ async function getJson(url: string) {
 let tries = 0;
 async function boot() {
   try {
-    const [cat, st] = await Promise.all([getJson('/api/catalog'), getJson('/api/state')]);
-    (globalThis as any).__KONTRA_CAT__ = cat;
+    takeHashToken();
+    const [cat, st] = await Promise.all([getJson('/catalog'), getJson('/state')]);
+    (globalThis as any).__KONTRA_CAT__ = fixUploads(cat);
     const [{default: App}, {useStore, useUI}, {startLive}] = await Promise.all([import('./App'), import('./store'), import('./lib/live')]);
     useStore.getState().setCfg(st.cfg);
     useStore.getState().applyMe(st.me, true);
@@ -48,6 +53,7 @@ async function boot() {
       if (lg === 'new' && me) setTimeout(() => ui.open('welcome'), 600);
       else if (lg === 'ok' && me) ui.toast(`С возвращением, ${me.name}!`, 'ok');
       else if (lg === 'fail') ui.toast('Не удалось войти через Steam. Попробуйте ещё раз', 'err');
+      else if (lg === 'demo') setTimeout(() => ui.open('login'), 300);
       else if (lg === 'invite') { ui.toast('Регистрация сейчас только по приглашениям — введите код приглашения', 'err'); setTimeout(() => ui.open('login'), 400); }
     }
     startLive();
