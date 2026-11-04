@@ -16,13 +16,14 @@ import NotFound from './NotFound';
 import {act, post, del, useAdm, H, Loading, Empty, Upload} from './admin/kit';
 import {Sett, Log, Test} from './admin/System';
 import {Events} from './admin/Events';
+import {Data} from './admin/Data';
 import {siteUrl} from '../lib/net';
 
 /* Панель администратора: все данные — с сервера (/api/admin/*), каждая вкладка — свой адрес /admin/<вкладка> */
 const TABS = [
   {v: 'dashboard', l: 'Дашборд', i: I.chart}, {v: 'users', l: 'Пользователи', i: I.users}, {v: 'cases', l: 'Кейсы', i: I.crate}, {v: 'skins', l: 'Скины', i: I.market},
   {v: 'withdrawals', l: 'Выводы', i: I.steamTrade}, {v: 'promos', l: 'Промокоды', i: I.ticket}, {v: 'invites', l: 'Инвайты', i: I.userPlus}, {v: 'partners', l: 'Партнёры', i: I.link},
-  {v: 'tickets', l: 'Обращения', i: I.chat}, {v: 'events', l: 'Ивенты и сезон', i: I.gift}, {v: 'settings', l: 'Настройки', i: I.gear}, {v: 'log', l: 'Журнал', i: I.clock}, {v: 'test', l: 'Тест анимаций', i: I.film},
+  {v: 'tickets', l: 'Обращения', i: I.chat}, {v: 'events', l: 'Ивенты и сезон', i: I.gift}, {v: 'settings', l: 'Настройки', i: I.gear}, {v: 'data', l: 'Цены и бэкапы', i: I.shield}, {v: 'log', l: 'Журнал', i: I.clock}, {v: 'test', l: 'Тест анимаций', i: I.film},
 ];
 
 export default function Admin() {
@@ -51,6 +52,7 @@ export default function Admin() {
             {tab === 'tickets' && <Tickets />}
             {tab === 'events' && <Events />}
             {tab === 'settings' && <Sett />}
+            {tab === 'data' && <Data />}
             {tab === 'log' && <Log />}
             {tab === 'test' && <Test />}
           </motion.div>
