@@ -40,7 +40,8 @@ export function Sett() {
 
 /* ---------------------------------- журнал ---------------------------------- */
 const LOG_L: Record<string, string> = {user: 'Игрок', settings: 'Настройки', case: 'Кейс', 'case+': 'Новый кейс', 'case~': 'Кейс изменён', 'case-': 'Кейс удалён', withdrawal: 'Вывод', 'promo+': 'Промокод', 'promo-': 'Промокод удалён',
-  'invite+': 'Инвайты', 'invite-': 'Инвайт удалён', skin$: 'Цена скина', 'skin+': 'Новый скин', 'skin-': 'Скин удалён', ticket: 'Обращение'};
+  'invite+': 'Инвайты', 'invite-': 'Инвайт удалён', skin$: 'Цена скина', 'skin+': 'Новый скин', 'skin-': 'Скин удалён', ticket: 'Обращение',
+  prices: 'Обновление цен', 'backup+': 'Резервная копия', 'backup↓': 'Копия скачана', 'backup-': 'Копия удалена', 'backup↑': 'Копия загружена', restore: 'Восстановление базы'};
 export function Log() {
   const {data, err} = useAdm<{list: {id: number; admin: string; action: string; data: any; at: number}[]}>('/admin/log');
   return (
