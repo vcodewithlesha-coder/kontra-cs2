@@ -126,7 +126,8 @@ export function seasonRoutes() {
         me = m ? {rank: m.rank, v: m.v} : null;
       }
     }
-    res.json({by, period, list: hit.list, me, season: {id: cfg.season.id, name: cfg.season.name}});
+    // не «me»: так в ответах называется снимок аккаунта, и клиент принял бы место в топе за аккаунт (и «разлогинил» игрока)
+    res.json({by, period, list: hit.list, mine: me, season: {id: cfg.season.id, name: cfg.season.name}});
   });
 
   return r;

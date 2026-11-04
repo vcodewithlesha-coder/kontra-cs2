@@ -15,7 +15,7 @@ import {num, plural, rub} from '../lib/format';
 type By = 'won' | 'best' | 'upgrades' | 'opened' | 'xp' | 'season';
 type Period = 'day' | 'week' | 'month' | 'all';
 type Row = {rank: number; v: number; skin?: string; user: {id: string; name: string; avatar: string; frame: string; level: number; tier: number}};
-type Res = {list: Row[]; me: {rank: number; v: number} | null; season: {id: string; name: string}};
+type Res = {list: Row[]; mine: {rank: number; v: number} | null; season: {id: string; name: string}};
 
 const BY: {v: By; l: string; i: keyof typeof I; d: string}[] = [
   {v: 'won', l: 'Выигрыш', i: 'chart', d: 'Сумма всех дропов из кейсов, апгрейдов, контрактов и батлов'},
@@ -104,7 +104,7 @@ export default function Top() {
       {d && user && !meIn && (
         <div className="top-me panel glass">
           <Avatar src={user.avatar} frame={useStore.getState().profile.frame} size={36} />
-          {d.me ? <span>Ваше место — <b>#{num(d.me.rank)}</b> · {val(by, d.me.v)}</span> : <span className="mu">Вас пока нет в этом рейтинге — сыграйте, чтобы попасть в таблицу</span>}
+          {d.mine ? <span>Ваше место — <b>#{num(d.mine.rank)}</b> · {val(by, d.mine.v)}</span> : <span className="mu">Вас пока нет в этом рейтинге — сыграйте, чтобы попасть в таблицу</span>}
           <Link to={by === 'upgrades' ? '/upgrade' : '/'} className="btn btn-sm btn-or">Играть</Link>
         </div>
       )}

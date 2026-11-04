@@ -79,7 +79,7 @@ rr = await raw('/season/premium', {}); check(rr.status === 200 && rr.j.me.season
 rr = await raw('/season/premium', {}); check(rr.status === 400, 'повторная покупка премиума → 400');
 rr = await raw('/season/claim', {all: true}); check(rr.status === 200 && rr.j.got.length >= 1, 'забрать всё: ' + rr.j.got?.map((g) => g.tier + g.track).join(','));
 rr = await raw('/season/claim', {all: true}); check(rr.status === 400, 'забрать всё повторно → 400');
-for (const by of ['won', 'best', 'upgrades', 'opened', 'xp', 'season']) { rr = await raw('/top?by=' + by + '&period=week'); check(rr.status === 200 && Array.isArray(rr.j.list), 'top ' + by + ' (' + rr.j.list?.length + ', me ' + (rr.j.me?.rank ?? '—') + ')'); }
+for (const by of ['won', 'best', 'upgrades', 'opened', 'xp', 'season']) { rr = await raw('/top?by=' + by + '&period=week'); check(rr.status === 200 && Array.isArray(rr.j.list), 'top ' + by + ' (' + rr.j.list?.length + ', me ' + (rr.j.mine?.rank ?? '—') + ')'); }
 rr = await raw('/top?by=;drop table&period=xx'); check(rr.status === 200 && rr.j.by === 'won', 'top с мусорными параметрами → по умолчанию');
 rr = await raw('/admin/banners'); check(rr.status === 403, 'баннеры для не-админа → 403 (' + rr.status + ')');
 rr = await raw('/admin/settings', {event: {theme: 'winter', on: true}}); check(rr.status === 403, 'ивент для не-админа → 403 (' + rr.status + ')');

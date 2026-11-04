@@ -23,7 +23,8 @@ export async function api<T = any>(path: string, body?: unknown, o: Opt = {}): P
     throw new ApiError(json?.error || `Ошибка ${res.status}`, res.status);
   }
   if (json?.token) setToken(json.token); // API на другом домене: сессия — токеном
-  if (json && 'me' in json && !o.defer) useStore.getState().applyMe(json.me, true);
+  // снимок аккаунта: {user, balance, …} или null (вышел). Другие «me» не трогаем — иначе игрока «выкинет» из профиля
+  if (json && 'me' in json && !o.defer && (json.me === null || (typeof json.me === 'object' && 'user' in json.me))) useStore.getState().applyMe(json.me, true);
   return json;
 }
 
