@@ -1,49 +1,94 @@
+/* Звуки KONTRA: настоящие сэмплы (Kenney, CC0 — см. public/sfx/CREDITS.txt), а не синтез.
+   Файлы маленькие (~150 КБ все вместе), грузятся один раз в фоне и играются через WebAudio. */
+type Name = 'tick' | 'click' | 'hover' | 'open' | 'whoosh' | 'coin' | 'win1' | 'win2' | 'win3' | 'lose' | 'alarm' | 'stamp' | 'gold';
+const FILES: Record<Name, string> = {
+  tick: 'tick.wav', click: 'click.wav', hover: 'hover.wav', open: 'open.mp3', whoosh: 'whoosh.mp3', coin: 'coin.wav',
+  win1: 'win1.mp3', win2: 'win2.mp3', win3: 'win3.mp3', lose: 'lose.mp3', alarm: 'alarm.mp3', stamp: 'stamp.mp3', gold: 'gold.mp3',
+};
+/** Громкость каждого звука относительно общей (файлы нормализованы по пику) */
+const GAIN: Record<Name, number> = {
+  tick: 0.3, click: 0.4, hover: 0.12, open: 0.8, whoosh: 0.55, coin: 0.55,
+  win1: 0.45, win2: 0.55, win3: 0.7, lose: 0.5, alarm: 0.7, stamp: 0.7, gold: 0.8,
+};
+const BASE = (import.meta as any).env?.BASE_URL || '/';
+
 let ctx: AudioContext | null = null;
+let out: GainNode | null = null;
 let enabled = true;
-export const setSoundEnabled = (v: boolean) => (enabled = v);
+let loading: Promise<void> | null = null;
+const bufs = new Map<Name, AudioBuffer>();
+const last = new Map<Name, number>();
+
+function decode(c: BaseAudioContext, ab: ArrayBuffer) {
+  return new Promise<AudioBuffer>((res, rej) => {
+    const p = c.decodeAudioData(ab, res, rej) as any; // старый Safari — только колбэки
+    if (p && p.then) p.then(res, rej);
+  });
+}
+/** Фоновая загрузка всех сэмплов. Декодируем в OfflineAudioContext — он не требует клика пользователя. */
+function load() {
+  if (loading || typeof window === 'undefined') return loading;
+  const Off = window.OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+  loading = Promise.all((Object.keys(FILES) as Name[]).map(async (n) => {
+    try {
+      const r = await fetch(BASE + 'sfx/' + FILES[n]);
+      if (!r.ok) return;
+      const ab = await r.arrayBuffer();
+      const c: BaseAudioContext | null = Off ? new Off(1, 1, 44100) : ctx;
+      if (c) bufs.set(n, await decode(c, ab));
+    } catch {}
+  })).then(() => {});
+  return loading;
+}
 const ac = () => {
-  if (!ctx) ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-  if (ctx.state === 'suspended') ctx.resume();
+  if (!ctx) {
+    // не создаём AudioContext до первого действия пользователя — иначе браузер ругается в консоль
+    const ua = (navigator as any).userActivation;
+    if (ua && !ua.hasBeenActive) return null;
+    const AC = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -12; comp.ratio.value = 4;
+    out = ctx.createGain(); out.gain.value = 0.8;
+    out.connect(comp).connect(ctx.destination);
+  }
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
 };
-function tone(freq: number, dur: number, type: OscillatorType = 'square', vol = 0.05, slide = 0, delay = 0) {
+function play(n: Name, rate = 1, vol = 1, delay = 0) {
   if (!enabled) return;
   try {
-    const c = ac(), t = c.currentTime + delay;
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+    const c = ac();
+    if (!c || !out) return;
+    const b = bufs.get(n);
+    if (!b) { load(); return; }
+    const now = c.currentTime;
+    if (!delay && now - (last.get(n) ?? -1) < 0.03) return; // один и тот же звук не чаще раза в 30 мс
+    last.set(n, now);
+    const s = c.createBufferSource(), g = c.createGain();
+    s.buffer = b; s.playbackRate.value = rate;
+    g.gain.value = GAIN[n] * vol;
+    s.connect(g).connect(out); s.start(now + delay);
   } catch {}
 }
-function noise(dur: number, vol = 0.08, hp = 800, delay = 0) {
-  if (!enabled) return;
-  try {
-    const c = ac(), t = c.currentTime + delay;
-    const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
-    const s = c.createBufferSource(); s.buffer = buf;
-    const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp;
-    const g = c.createGain(); g.gain.value = vol;
-    s.connect(f).connect(g).connect(c.destination); s.start(t);
-  } catch {}
-}
+/** Небольшой разброс высоты, чтобы повторяющиеся звуки не звучали «как робот» */
+const jit = (k = 0.04) => 1 + (Math.random() * 2 - 1) * k;
+
+export const setSoundEnabled = (v: boolean) => {
+  enabled = v;
+  if (v && typeof window !== 'undefined') setTimeout(load, 800);
+};
 export const sfx = {
-  tick: (p = 1) => { tone(1800 * p, 0.03, 'square', 0.025); noise(0.015, 0.03, 3000); },
-  click: () => tone(600, 0.05, 'triangle', 0.05, 0.7),
-  hover: () => tone(1400, 0.02, 'sine', 0.015),
-  open: () => { noise(0.35, 0.12, 300); tone(90, 0.4, 'sawtooth', 0.06, 0.5); },
-  whoosh: () => noise(0.5, 0.09, 1200),
-  coin: () => { tone(1320, 0.08, 'square', 0.04); tone(1760, 0.14, 'square', 0.04, 1, 0.07); },
-  win: (tier = 0) => {
-    const base = [523, 659, 784, 1046];
-    base.forEach((f, i) => tone(f * (1 + tier * 0.04), 0.22, 'triangle', 0.06, 1, i * 0.07));
-    if (tier >= 5) { noise(0.8, 0.1, 500, 0.1); tone(130, 0.9, 'sawtooth', 0.05, 0.5, 0.05); }
-  },
-  lose: () => { tone(300, 0.35, 'sawtooth', 0.06, 0.4); tone(200, 0.5, 'square', 0.04, 0.5, 0.15); },
-  alarm: () => { for (let i = 0; i < 4; i++) { tone(880, 0.16, 'square', 0.04, 1, i * 0.32); tone(660, 0.16, 'square', 0.04, 1, i * 0.32 + 0.16); } },
-  stamp: () => { noise(0.12, 0.2, 200); tone(70, 0.2, 'sine', 0.2, 0.6); },
-  gold: () => { [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.5, 'sine', 0.05, 1, i * 0.08)); noise(1.2, 0.05, 4000, 0.2); },
+  tick: (p = 1) => play('tick', p * jit(0.03)),
+  click: () => play('click', jit()),
+  hover: () => play('hover', jit(0.05)),
+  open: () => play('open'),
+  whoosh: () => play('whoosh', jit(0.05)),
+  coin: () => play('coin', jit(0.05)),
+  win: (tier = 0) => play(tier >= 5 ? 'win3' : tier >= 3 ? 'win2' : 'win1', 1 + Math.min(tier, 6) * 0.015),
+  lose: () => play('lose'),
+  alarm: () => play('alarm'),
+  stamp: () => play('stamp', jit(0.03)),
+  gold: () => play('gold'),
 };
