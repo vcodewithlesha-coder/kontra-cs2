@@ -8,7 +8,7 @@ KONTRA · сборка каталога CS2 и экономики кейсов.
 
 Результат:
   server/seed/catalog.json   — скины (все варианты износа/StatTrak с ценами) + кейсы
-  public/skins/*.webp        — картинки скинов 256×192
+  public/skins/*.webp        — картинки скинов 512×384
   public/cases/off/*.webp    — официальные кейсы CS2
   public/cases/x/*.webp      — обложки тематических кейсов (собираются из базовых ящиков и топ-скинов)
 
@@ -201,9 +201,9 @@ def process_images(skins):
             info = hue_info(im)
             if not dst.exists() or '--images' in ARGS:
                 t = im.copy()
-                t.thumbnail((256, 192), Image.LANCZOS)
-                canvas = Image.new('RGBA', (256, 192), (0, 0, 0, 0))
-                canvas.paste(t, ((256 - t.width) // 2, (192 - t.height) // 2))
+                t.thumbnail((512, 384), Image.LANCZOS)
+                canvas = Image.new('RGBA', (512, 384), (0, 0, 0, 0))
+                canvas.paste(t, ((512 - t.width) // 2, (384 - t.height) // 2))
                 canvas.save(dst, 'WEBP', quality=76, method=6)
             return sk['i'], info
         except Exception as e:
