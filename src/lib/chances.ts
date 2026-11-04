@@ -60,7 +60,7 @@ export function solve(prices: number[], target: number, cp?: number, P?: number)
 }
 
 /** Реальные шансы официального кейса CS2 по вариантам */
-function officialOdds(c: CaseDef) {
+export function officialOdds(c: CaseDef) {
   const g = c.off!;
   const tiers = Object.keys(g) as (keyof typeof OFF_TP)[];
   const total = tiers.reduce((a, t) => a + (g[t]?.length ? OFF_TP[t] : 0), 0);
