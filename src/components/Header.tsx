@@ -13,8 +13,10 @@ export const NAV = [
   {to: '/', label: 'Кейсы', icon: I.crate},
   {to: '/battles', label: 'Батлы', icon: I.swords, live: true},
   {to: '/upgrade', label: 'Апгрейд', icon: I.dial},
-  {to: '/contracts', label: 'Контракты', icon: I.contract, badge: 'NEW'},
+  {to: '/contracts', label: 'Контракты', icon: I.contract},
   {to: '/market', label: 'Маркет', icon: I.market},
+  {to: '/season', label: 'Сезон', icon: I.medal, badge: 'NEW'},
+  {to: '/top', label: 'Топ', icon: I.trophy},
   {to: '/bonus', label: 'Бонусы', icon: I.gift, bonus: true},
 ];
 
@@ -91,6 +93,8 @@ export default function Header() {
                       <Link to="/profile/inventory"><I.box />Инвентарь</Link>
                       <Link to="/profile/friends"><I.users />Друзья{social.friendReqs > 0 && <b className="mi-n">{social.friendReqs}</b>}</Link>
                       <Link to="/profile/customize"><I.image />Оформление</Link>
+                      <Link to="/season"><I.medal />Сезонный пропуск</Link>
+                      <Link to="/top"><I.trophy />Топ игроков</Link>
                       <Link to="/partner"><I.ticket />Партнёрка{social.refBalance >= 1 && <b className="mi-n gn">{rub(social.refBalance)}</b>}</Link>
                       <Link to="/profile/deposits"><I.wallet />Пополнения</Link>
                       <Link to="/profile/withdrawals"><I.steamTrade />Выводы</Link>
