@@ -1,5 +1,6 @@
 import React from 'react';
 import {useUI} from '../store';
+import {BASE_PATH} from '../lib/net';
 
 type P = {children: React.ReactNode; scope?: 'page' | 'modal'; resetKey?: string};
 type St = {err: Error | null};
@@ -33,7 +34,7 @@ export default class ErrorBoundary extends React.Component<P, St> {
             <div className="row" style={{flexWrap: 'wrap', marginTop: 16}}>
               <button className="btn btn-or" onClick={() => location.reload()}>Обновить страницу</button>
               <button className="btn btn-ghost" onClick={() => { history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate')); this.setState({err: null}); }}>На главную</button>
-              <button className="btn btn-line" onClick={() => { localStorage.removeItem('kontra-settings'); location.href = '/'; }}>Сбросить настройки</button>
+              <button className="btn btn-line" onClick={() => { localStorage.removeItem('kontra-settings'); location.href = BASE_PATH + '/'; }}>Сбросить настройки</button>
             </div>
           </div>
         </div>
