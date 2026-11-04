@@ -2,6 +2,7 @@ import {create} from 'zustand';
 import {CASE, isTop} from '../data/catalog';
 import {setSoundEnabled} from '../lib/sound';
 import {uid} from '../lib/format';
+import {NO_EVENT, defaultSeason, type EventCfg, type Season} from '../lib/season';
 export {levelInfo, wdBlock} from '../lib/rules';
 
 /* Состояние аккаунта целиком приходит с сервера (снимок `me`): клиент ничего не считает сам,
@@ -22,18 +23,23 @@ export type Ticket = {id: string; topic: string; body: string; reply: string; at
 export type Me = {
   user: User; banned: boolean; balance: number; wager: number; xp: number; stats: Stats; inv: InvItem[]; txs: Tx[]; wds: Wd[];
   caseOpens: Record<string, number>; fair: Fair; daily: number; usedPromos: string[]; depPromo: string; claimed: Record<string, boolean>;
-  tickets: Ticket[]; force: ForceMode; at: number; profile: Profile; social: Social;
+  tickets: Ticket[]; force: ForceMode; at: number; profile: Profile; social: Social; season: SeasonMe;
 };
-export type Profile = {bio: string; cover: string; frame: string; accent: string; badges: string[]; showcase: string[]; privateInv: boolean};
+export type Profile = {bio: string; cover: string; frame: string; accent: string; badges: string[]; showcase: string[]; privateInv: boolean; unlocks: string[]};
 export type Social = {friendReqs: number; refCode: string; refBalance: number; partner: boolean; login: string; referred: boolean; refBonusLeft: boolean};
+export type Banner = {id: number; title: string; sub: string; img: string; link: string; btn: string; color: string; sort: number; active: boolean; starts: number; ends: number};
 export type Cfg = {rtp: number; seal: number; manualWd: boolean; notice: string; fake: boolean; guestLogin: boolean; steamLogin: boolean; catalog: string; inviteOnly: boolean; refBonus: number;
-  prices: Record<string, number>; hidden: Record<string, boolean>; limitLeft: Record<string, number>};
-export type Settings = {sound: boolean; fast: boolean; anim: boolean};
+  prices: Record<string, number>; hidden: Record<string, boolean>; limitLeft: Record<string, number>;
+  steamMode: 'demo' | 'openid'; event: EventCfg; season: Season; banners: Banner[]};
+export type SeasonMe = {id: string; xp: number; prem: boolean; claimed: string[]};
+/** bg — живой фон сайта (варианты шейдера), off — статичный */
+export type BgKind = 'ember' | 'aurora' | 'nebula' | 'grid' | 'storm' | 'off';
+export type Settings = {sound: boolean; fast: boolean; anim: boolean; bg: BgKind};
 
 const EMPTY_STATS: Stats = {opened: 0, spent: 0, won: 0, battles: 0, battlesWon: 0, upgrades: 0, upgradesWon: 0, contracts: 0, deposited: 0, withdrawn: 0};
 const SKEY = 'kontra-settings';
 const loadSettings = (): Settings => {
-  try { return {sound: true, fast: false, anim: true, ...JSON.parse(localStorage.getItem(SKEY) || '{}')}; } catch { return {sound: true, fast: false, anim: true}; }
+  try { return {sound: true, fast: false, anim: true, bg: 'ember', ...JSON.parse(localStorage.getItem(SKEY) || '{}')}; } catch { return {sound: true, fast: false, anim: true, bg: 'ember'}; }
 };
 
 type S = Omit<Me, 'user' | 'at'> & {
@@ -58,12 +64,14 @@ type S = Omit<Me, 'user' | 'at'> & {
 
 const blank = {user: null, banned: false, balance: 0, wager: 0, xp: 0, stats: EMPTY_STATS, inv: [], txs: [], wds: [], caseOpens: {}, daily: 0, usedPromos: [], depPromo: '',
   claimed: {}, tickets: [], force: null as ForceMode, fair: {hash: '', client: '', nonce: 0, log: []} as Fair, at: 0,
-  profile: {bio: '', cover: 'port', frame: 'steel', accent: '', badges: [], showcase: [], privateInv: false} as Profile,
-  social: {friendReqs: 0, refCode: '', refBalance: 0, partner: false, login: '', referred: false, refBonusLeft: false} as Social};
+  profile: {bio: '', cover: 'port', frame: 'steel', accent: '', badges: [], showcase: [], privateInv: false, unlocks: []} as Profile,
+  social: {friendReqs: 0, refCode: '', refBalance: 0, partner: false, login: '', referred: false, refBonusLeft: false} as Social,
+  season: {id: '', xp: 0, prem: false, claimed: []} as SeasonMe};
 
 export const useStore = create<S>()((set, get) => ({
   ...blank,
-  cfg: {rtp: 0.9, seal: 0.04, manualWd: false, notice: '', fake: true, guestLogin: true, steamLogin: true, catalog: '', inviteOnly: false, refBonus: 10, prices: {}, hidden: {}, limitLeft: {}},
+  cfg: {rtp: 0.9, seal: 0.04, manualWd: false, notice: '', fake: true, guestLogin: true, steamLogin: true, catalog: '', inviteOnly: false, refBonus: 10, prices: {}, hidden: {}, limitLeft: {},
+    steamMode: 'demo', event: NO_EVENT, season: defaultSeason(), banners: []},
   settings: loadSettings(),
   holds: 0,
   queued: null,
