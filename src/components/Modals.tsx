@@ -8,12 +8,13 @@ import ItemCard from './ItemCard';
 import {BASE, CASE, CASES_OF, RARITY, SKIN, SKIN_CAT, WEARS, caseImg, fullName, variantOf, wearName} from '../data/catalog';
 import {levelInfo, useStore, useUI, wdBlock, type Wd} from '../store';
 import {api, errToast} from '../lib/api';
-import {loginLocal, register, steamLogin} from '../lib/session';
+import {loginLocal, register, savedSteam, steamDemoLogin, steamLogin, type SavedSteam} from '../lib/session';
 import {DEP_MAX, DEP_METHODS, OFFER_TTL, TRADE_RE, tierBonus} from '../lib/rules';
 import {now} from '../lib/live';
 import {pct, rub, uid, dateTime} from '../lib/format';
 import {sfx} from '../lib/sound';
 import {confetti, burst} from '../lib/fx';
+import {siteUrl} from '../lib/net';
 
 export default function Modals() {
   const modal = useUI((s) => s.modal);
@@ -29,43 +30,77 @@ export default function Modals() {
 }
 
 /* ============================== ВХОД: STEAM / ЛОГИН / РЕГИСТРАЦИЯ ============================== */
-const HANDOFF = ['Открываем защищённое окно Steam', 'Переходим на steamcommunity.com'];
+/** Шаги «рукопожатия» со Steam. Демо-режим: аккаунт выдаётся сразу; openid — дальше настоящий steamcommunity.com */
+const HANDOFF = ['Открываем защищённое окно Steam', 'Steam подтверждает вход', 'Получаем профиль и SteamID', 'Синхронизируем инвентарь CS2', 'Создаём аккаунт KONTRA'];
+const HANDOFF_BACK = [...HANDOFF.slice(0, 4), 'Восстанавливаем сессию'];
+const HANDOFF_OPENID = ['Открываем защищённое окно Steam', 'Переходим на steamcommunity.com'];
 /** Код приглашения из реферальной ссылки (/r/КОД) хранится в cookie — его прочитает сервер при регистрации через Steam */
 export const savedRef = () => decodeURIComponent(document.cookie.match(/(?:^|; )kontra_ref=([^;]*)/)?.[1] || '');
 export const saveRef = (code: string) => {
   document.cookie = code ? `kontra_ref=${encodeURIComponent(code)}; path=/; max-age=${30 * 86400}; samesite=lax` : 'kontra_ref=; path=/; max-age=0';
 };
 
+function AgeCheck({age, setAge, close}: {age: boolean; setAge: (v: boolean) => void; close: () => void}) {
+  return (
+    <label className={clsx('chk', age && 'on')}>
+      <input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} />
+      <i><I.check /></i>
+      <span>Мне исполнилось 18 лет, я принимаю <Link to="/support#terms" onClick={close}>Пользовательское соглашение</Link></span>
+    </label>
+  );
+}
+
 function LoginModal() {
   const close = useUI((s) => s.close);
   const cfg = useStore((s) => s.cfg);
-  const [tab, setTab] = useState<'steam' | 'login' | 'reg'>('steam');
+  const demo = cfg.steamMode !== 'openid';
+  const [form, setForm] = useState<'login' | 'reg'>('login');
+  const [step, setStep] = useState<'start' | 'hand' | 'done'>('start');
   const [age, setAge] = useState(true);
-  const [hand, setHand] = useState(-1);
+  const [hand, setHand] = useState(0);
+  const [steps, setSteps] = useState<string[]>(HANDOFF);
+  const [saved, setSaved] = useState<SavedSteam | null>(null);
+  const [back, setBack] = useState(false);
   const [f, setF] = useState({login: '', name: '', pass: '', pass2: '', code: savedRef()});
   const [showCode, setShowCode] = useState(!!savedRef() || cfg.inviteOnly);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => { setF({...f, [k]: e.target.value}); setErr(''); };
+  useEffect(() => { if (demo) savedSteam().then(setSaved, () => {}); }, [demo]);
 
-  const steam = async () => {
-    if (!age) { sfx.lose(); return; }
-    if (cfg.inviteOnly && !f.code.trim()) { setErr('Регистрация только по приглашениям — введите код'); setShowCode(true); return; }
+  /** Анимация рукопожатия; в демо-режиме параллельно идёт запрос — ждём и то, и другое */
+  const steam = async (fresh = false) => {
+    if (!age) { setErr('Подтвердите, что вам есть 18 лет'); sfx.lose(); return; }
+    const reuse = demo && !!saved && !fresh;
+    if (cfg.inviteOnly && !reuse && !f.code.trim()) { setErr('Регистрация только по приглашениям — введите код'); setShowCode(true); return; }
     saveRef(f.code.trim());
     sfx.click();
-    for (let i = 0; i < HANDOFF.length; i++) { setHand(i); sfx.tick(1.2); await sleep(520); }
-    steamLogin();
+    const list = !demo ? HANDOFF_OPENID : reuse ? HANDOFF_BACK : HANDOFF;
+    setSteps(list); setHand(0); setStep('hand'); setErr('');
+    const req = demo ? steamDemoLogin(f.code.trim(), fresh).then((r) => ({ok: true as const, r}), (e: any) => ({ok: false as const, e})) : null;
+    for (let i = 0; i < list.length; i++) { setHand(i); sfx.tick(1.2); await sleep(demo ? 430 + Math.random() * 280 : 520); }
+    if (!req) { steamLogin(); return; }
+    const res = await req;
+    if (!res.ok) { setStep('start'); setErr(res.e?.message || 'Не удалось войти'); sfx.lose(); return; }
+    setHand(list.length);
+    await sleep(250);
+    useStore.getState().applyMe((res.r as any).me, true);
+    saveRef('');
+    setBack(!res.r.created);
+    sfx.win(3);
+    setStep('done');
+    if (res.r.created) setTimeout(() => confetti(), 200);
   };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (tab === 'reg') {
+    if (form === 'reg') {
       if (!age) { setErr('Подтвердите, что вам есть 18 лет'); return; }
       if (f.pass !== f.pass2) { setErr('Пароли не совпадают'); return; }
     }
     setBusy(true);
     try {
-      if (tab === 'login') {
+      if (form === 'login') {
         await loginLocal(f.login, f.pass);
         const me = useStore.getState().user;
         useUI.getState().toast(`С возвращением, ${me?.name}!`, 'ok');
@@ -74,112 +109,130 @@ function LoginModal() {
         await register(f.login, f.pass, f.name, f.code.trim());
         saveRef('');
         sfx.win(3);
-        useUI.getState().open('welcome');
+        setBack(false);
+        setStep('done');
+        setTimeout(() => confetti(), 200);
       }
     } catch (e: any) { setErr(e.message); sfx.lose(); } finally { setBusy(false); }
   };
+  const two = cfg.guestLogin;
 
   return (
-    <Modal onClose={close} w={600} className="m-login" hz="#66c0f4">
-      {hand >= 0 ? (
-        <motion.div key="h" className="hand" initial={{opacity: 0}} animate={{opacity: 1}}>
-          <div className="hand-row">
-            <motion.div className="hand-node k" initial={{x: -40, opacity: 0}} animate={{x: 0, opacity: 1}}><img src="brand/emblem.webp" alt="" /></motion.div>
-            <div className="hand-wire"><i /><i /><i /><i /><span className="hand-lock"><I.lock /></span></div>
-            <motion.div className="hand-node s" initial={{x: 40, opacity: 0}} animate={{x: 0, opacity: 1}}><SteamLogo /></motion.div>
-          </div>
-          <div className="hand-url"><I.lock className="ico" /><span>https://<b>steamcommunity.com</b>/openid/login</span></div>
-          <ul className="hand-steps">
-            {HANDOFF.map((x, i) => <li key={x} className={clsx(i < hand && 'ok', i === hand && 'cur')}><span className="hs-i">{i < hand ? <I.check /> : i === hand ? <span className="spin" /> : null}</span>{x}</li>)}
-          </ul>
-        </motion.div>
-      ) : (
-        <div className="lg">
-          <div className="lg-top">
-            <img src="brand/emblem.webp" alt="" className="lg-emb" />
-            <div>
-              <h3>Вход и регистрация</h3>
-              <p className="mu">{tab === 'steam' ? 'Аккаунт создаётся при первом входе через Steam. Пароль от Steam вводится только на сайте Steam — мы его не видим.' : 'Аккаунт KONTRA без Steam: логин и пароль. Steam можно будет привязать для вывода скинов.'}</p>
+    <Modal onClose={close} w={step === 'done' ? 520 : two ? 860 : 560} className="m-login m-auth" hz="#66c0f4">
+      <AnimatePresence mode="wait">
+        {step === 'start' && (
+          <motion.div key="s" className="au" initial={{opacity: 0, y: 10}} animate={{opacity: 1, y: 0}} exit={{opacity: 0, y: -10}}>
+            <div className="lg-top">
+              <img src="brand/emblem.webp" alt="" className="lg-emb" />
+              <div>
+                <h3>{saved ? 'С возвращением' : 'Вход и регистрация'}</h3>
+                <p className="mu">{demo ? 'Нажмите «Войти через Steam» — аккаунт со SteamID, ником и аватаром создастся автоматически. Этот браузер запомнит его.' : 'Аккаунт создаётся при первом входе через Steam. Пароль от Steam вводится только на сайте Steam — мы его не видим.'}{two && ' Или войдите по логину и паролю.'}</p>
+              </div>
             </div>
-          </div>
-          {cfg.guestLogin && (
-            <div className="lg-tabs">
-              {([['steam', 'Steam'], ['login', 'Вход'], ['reg', 'Регистрация']] as const).map(([k, l]) => <button key={k} className={clsx(tab === k && 'on')} onClick={() => { setTab(k); setErr(''); sfx.click(); }}>{k === 'steam' && <SteamLogo />}{l}</button>)}
-            </div>
-          )}
-          {tab === 'steam' ? (
-            <>
-              <ul className="lg-perks">
-                <li><I.gift />Бесплатный кейс каждые 24 часа</li>
-                <li><I.ticket />Промокод START50 — 50 ₽ на баланс</li>
-                <li><I.steamTrade />Вывод скинов в Steam за пару минут</li>
-              </ul>
-              {showCode ? (
-                <div className="lg-code"><I.ticket className="ico" /><input className="field" value={f.code} onChange={set('code')} placeholder={cfg.inviteOnly ? 'Код приглашения (обязательно)' : 'Код приглашения или партнёра'} maxLength={32} /></div>
-              ) : <button className="lg-link" onClick={() => setShowCode(true)}>Есть код приглашения?</button>}
-              <label className={clsx('chk', age && 'on')}>
-                <input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} />
-                <i><I.check /></i>
-                <span>Мне исполнилось 18 лет, я принимаю <Link to="/support#terms" onClick={close}>Пользовательское соглашение</Link></span>
-              </label>
-              {err && <div className="lg-err">{err}</div>}
-              <button className="btn btn-steam btn-xl lg-btn" onClick={steam} disabled={!age}><SteamLogo className="ico" style={{width: 26, height: 26}} />Войти через Steam</button>
-              <div className="lg-safe"><I.shield className="ico" />Безопасный вход по протоколу Steam OpenID</div>
-            </>
-          ) : (
-            <form className="lg-form" onSubmit={submit}>
-              <input className="field" value={f.login} onChange={set('login')} placeholder="Логин" autoComplete="username" maxLength={20} autoFocus />
-              {tab === 'reg' && <input className="field" value={f.name} onChange={set('name')} placeholder="Ник на сайте (можно потом сменить)" maxLength={24} />}
-              <input className="field" type="password" value={f.pass} onChange={set('pass')} placeholder="Пароль" autoComplete={tab === 'reg' ? 'new-password' : 'current-password'} />
-              {tab === 'reg' && <input className="field" type="password" value={f.pass2} onChange={set('pass2')} placeholder="Пароль ещё раз" autoComplete="new-password" />}
-              {tab === 'reg' && <input className="field" value={f.code} onChange={set('code')} placeholder={cfg.inviteOnly ? 'Код приглашения (обязательно)' : 'Код приглашения или партнёра (необязательно)'} maxLength={32} />}
-              {tab === 'reg' && (
-                <label className={clsx('chk', age && 'on')}>
-                  <input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} />
-                  <i><I.check /></i>
-                  <span>Мне исполнилось 18 лет, я принимаю <Link to="/support#terms" onClick={close}>Пользовательское соглашение</Link></span>
-                </label>
+            <div className={clsx('au-grid', !two && 'one')}>
+              <section className="au-steam">
+                {saved ? (
+                  <div className="lg-saved">
+                    <Ava src={saved.avatar} size={46} />
+                    <div className="grow"><b>{saved.name}</b><small className="mu">SteamID {saved.steam}</small></div>
+                    <span className="chip" style={{'--cc': 'var(--gn)'} as any}>Последний вход</span>
+                  </div>
+                ) : (
+                  <ul className="lg-perks">
+                    <li><I.gift />Бесплатный кейс каждые 24 часа</li>
+                    <li><I.ticket />Промокод START50 — 50 ₽ на баланс</li>
+                    <li><I.steamTrade />Вывод скинов в Steam за пару минут</li>
+                  </ul>
+                )}
+                {!saved && (showCode ? (
+                  <div className="lg-code"><I.ticket className="ico" /><input className="field" value={f.code} onChange={set('code')} placeholder={cfg.inviteOnly ? 'Код приглашения (обязательно)' : 'Код приглашения или партнёра'} maxLength={32} /></div>
+                ) : <button className="lg-link" onClick={() => setShowCode(true)}>Есть код приглашения?</button>)}
+                <AgeCheck age={age} setAge={setAge} close={close} />
+                {err && <div className="lg-err">{err}</div>}
+                <button className="btn btn-steam btn-xl lg-btn" onClick={() => steam()} disabled={!age}><SteamLogo className="ico" style={{width: 26, height: 26}} />{saved ? 'Продолжить через Steam' : 'Войти через Steam'}</button>
+                {saved && <button className="lg-link au-other" onClick={() => steam(true)}>Войти другим аккаунтом Steam</button>}
+                <div className="lg-safe"><I.shield className="ico" />{demo ? 'Демо-вход: без пароля, аккаунт выдаётся за секунду' : 'Безопасный вход по протоколу Steam OpenID'}</div>
+              </section>
+              {two && <div className="au-or"><span>или</span></div>}
+              {two && (
+                <section className="au-form">
+                  <div className="lg-tabs two">
+                    {([['login', 'Вход'], ['reg', 'Регистрация']] as const).map(([k, l]) => <button key={k} className={clsx(form === k && 'on')} onClick={() => { setForm(k); setErr(''); sfx.click(); }}>{k === 'login' ? <I.user /> : <I.userPlus />}{l}</button>)}
+                  </div>
+                  <form className="lg-form" onSubmit={submit}>
+                    <input className="field" value={f.login} onChange={set('login')} placeholder="Логин" autoComplete="username" maxLength={20} />
+                    {form === 'reg' && <input className="field" value={f.name} onChange={set('name')} placeholder="Ник на сайте (можно потом сменить)" maxLength={24} />}
+                    <input className="field" type="password" value={f.pass} onChange={set('pass')} placeholder="Пароль" autoComplete={form === 'reg' ? 'new-password' : 'current-password'} />
+                    {form === 'reg' && <input className="field" type="password" value={f.pass2} onChange={set('pass2')} placeholder="Пароль ещё раз" autoComplete="new-password" />}
+                    {form === 'reg' && <input className="field" value={f.code} onChange={set('code')} placeholder={cfg.inviteOnly ? 'Код приглашения (обязательно)' : 'Код приглашения (необязательно)'} maxLength={32} />}
+                    <button className="btn btn-or btn-lg" disabled={busy}>{busy ? <span className="spin" /> : null}{form === 'reg' ? 'Создать аккаунт' : 'Войти'}</button>
+                    <small className="mu">{form === 'login' ? <>Нет аккаунта? <button type="button" className="lg-link" onClick={() => setForm('reg')}>Зарегистрироваться</button></> : <>Уже есть аккаунт? <button type="button" className="lg-link" onClick={() => setForm('login')}>Войти</button></>}</small>
+                  </form>
+                </section>
               )}
-              {err && <div className="lg-err">{err}</div>}
-              <button className="btn btn-or btn-lg" disabled={busy}>{busy ? <span className="spin" /> : null}{tab === 'reg' ? 'Создать аккаунт' : 'Войти'}</button>
-              {tab === 'login' && <small className="mu">Нет аккаунта? <button type="button" className="lg-link" onClick={() => setTab('reg')}>Зарегистрироваться</button></small>}
-            </form>
-          )}
-        </div>
-      )}
+            </div>
+          </motion.div>
+        )}
+        {step === 'hand' && (
+          <motion.div key="h" className="hand" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}}>
+            <div className="hand-row">
+              <motion.div className="hand-node k" initial={{x: -40, opacity: 0}} animate={{x: 0, opacity: 1}}><img src="brand/emblem.webp" alt="" /></motion.div>
+              <div className="hand-wire"><i /><i /><i /><i /><span className="hand-lock"><I.lock /></span></div>
+              <motion.div className="hand-node s" initial={{x: 40, opacity: 0}} animate={{x: 0, opacity: 1}}><SteamLogo /></motion.div>
+            </div>
+            {!demo && <div className="hand-url"><I.lock className="ico" /><span>https://<b>steamcommunity.com</b>/openid/login</span></div>}
+            <ul className="hand-steps">
+              {steps.map((x, i) => <li key={x} className={clsx(i < hand && 'ok', i === hand && 'cur')}><span className="hs-i">{i < hand ? <I.check /> : i === hand ? <span className="spin" /> : null}</span>{x}</li>)}
+            </ul>
+            <div className="hand-bar"><i style={{width: `${(Math.min(hand, steps.length) / steps.length) * 100}%`}} /></div>
+          </motion.div>
+        )}
+        {step === 'done' && <WelcomeBody key="d" back={back} />}
+      </AnimatePresence>
     </Modal>
+  );
+}
+
+/** Экран «Добро пожаловать / С возвращением»: SteamID, трейд-ссылка или логин, код приглашения, промокод START50 */
+function WelcomeBody({back}: {back?: boolean}) {
+  const close = useUI((s) => s.close);
+  const user = useStore((s) => s.user);
+  const social = useStore((s) => s.social);
+  const usedPromos = useStore((s) => s.usedPromos);
+  const refBonus = useStore((s) => s.cfg.refBonus);
+  const [promo, setPromo] = useState<string | null>(null);
+  if (!user) return null;
+  const promoUsed = usedPromos.includes('START50');
+  return (
+    <motion.div className="welcome" initial={{opacity: 0, scale: 0.95}} animate={{opacity: 1, scale: 1}}>
+      <Rays color="#ff5a1f" className="wl-rays" />
+      <motion.div className="wl-ava" initial={{scale: 0, rotate: -20}} animate={{scale: 1, rotate: 0}} transition={{type: 'spring', delay: 0.1}}>
+        <img src={user.avatar} alt="" />
+      </motion.div>
+      <h3>{back ? 'С возвращением,' : 'Добро пожаловать,'}<br /><span className="or">{user.name}</span></h3>
+      <div className="wl-card">
+        {user.guest ? <div><small>Логин</small><b>{social.login}</b></div> : <div><small>SteamID64</small><b>{user.steam}</b><button className="wl-cp" onClick={() => { copy(user.steam); useUI.getState().toast('SteamID скопирован', 'ok'); }}><I.copy /></button></div>}
+        {!user.guest && user.trade && <div><small>Трейд-ссылка</small><b className="ell">{user.trade.replace('https://', '')}</b><button className="wl-cp" onClick={() => { copy(user.trade); useUI.getState().toast('Трейд-ссылка скопирована', 'ok'); }}><I.copy /></button></div>}
+        <div><small>Ваш код приглашения</small><b>{social.refCode}</b><button className="wl-cp" onClick={() => { copy(siteUrl('/r/' + social.refCode)); useUI.getState().toast('Ссылка-приглашение скопирована', 'ok'); }}><I.copy /></button></div>
+      </div>
+      {social.refBonusLeft && <div className="wl-promo done"><I.gift className="ico or" />Вас пригласили: +{refBonus}% к первому пополнению</div>}
+      {promoUsed && !promo ? null : !promo ? (
+        <button className="wl-promo" onClick={() => api<{msg: string}>('/promo/activate', {code: 'START50'}).then((r) => { setPromo(r.msg); sfx.coin(); }, errToast)}>
+          <span className="tape tape-new" style={{'--r': '-3deg', position: 'static'} as any}>START50</span>
+          <span>Забрать 50 ₽ на баланс</span><I.arrow className="ico" />
+        </button>
+      ) : <div className="wl-promo done"><I.check className="ico gn" />{promo}</div>}
+      <button className="btn btn-or btn-lg" style={{width: '100%'}} onClick={close}>К кейсам</button>
+    </motion.div>
   );
 }
 
 function WelcomeModal() {
   const close = useUI((s) => s.close);
-  const user = useStore((s) => s.user);
-  const social = useStore((s) => s.social);
-  const refBonus = useStore((s) => s.cfg.refBonus);
-  const [promo, setPromo] = useState<string | null>(null);
   useEffect(() => { const t = setTimeout(() => confetti(), 250); return () => clearTimeout(t); }, []);
-  if (!user) return null;
   return (
     <Modal onClose={close} w={520} className="m-login" hz="#ff5a1f">
-      <motion.div className="welcome" initial={{opacity: 0, scale: 0.95}} animate={{opacity: 1, scale: 1}}>
-        <Rays color="#ff5a1f" className="wl-rays" />
-        <motion.div className="wl-ava" initial={{scale: 0, rotate: -20}} animate={{scale: 1, rotate: 0}} transition={{type: 'spring', delay: 0.1}}>
-          <img src={user.avatar} alt="" />
-        </motion.div>
-        <h3>Добро пожаловать,<br /><span className="or">{user.name}</span></h3>
-        <div className="wl-card">
-          {user.guest ? <div><small>Логин</small><b>{social.login}</b></div> : <div><small>SteamID64</small><b>{user.steam}</b><button className="wl-cp" onClick={() => { copy(user.steam); useUI.getState().toast('SteamID скопирован', 'ok'); }}><I.copy /></button></div>}
-          <div><small>Ваш код приглашения</small><b>{social.refCode}</b><button className="wl-cp" onClick={() => { copy(location.origin + '/r/' + social.refCode); useUI.getState().toast('Ссылка-приглашение скопирована', 'ok'); }}><I.copy /></button></div>
-        </div>
-        {social.refBonusLeft && <div className="wl-promo done"><I.gift className="ico or" />Вас пригласили: +{refBonus}% к первому пополнению</div>}
-        {!promo ? (
-          <button className="wl-promo" onClick={() => api<{msg: string}>('/promo/activate', {code: 'START50'}).then((r) => { setPromo(r.msg); sfx.coin(); }, errToast)}>
-            <span className="tape tape-new" style={{'--r': '-3deg', position: 'static'} as any}>START50</span>
-            <span>Забрать 50 ₽ на баланс</span><I.arrow className="ico" />
-          </button>
-        ) : <div className="wl-promo done"><I.check className="ico gn" />{promo}</div>}
-        <button className="btn btn-or btn-lg" style={{width: '100%'}} onClick={close}>К кейсам</button>
-      </motion.div>
+      <WelcomeBody />
     </Modal>
   );
 }
