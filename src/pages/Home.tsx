@@ -10,45 +10,71 @@ import {CASES, CASE, CAT_LABEL, SKIN, caseImg, fullName, type CaseCat} from '../
 import {useFeed, useStore, usePriceOf, useUI} from '../store';
 import {rub, num} from '../lib/format';
 import {sfx} from '../lib/sound';
+import {asset} from '../lib/net';
+import {EVENT_THEMES, eventOn} from '../lib/season';
+import type {Banner, Cfg} from '../store';
 
-const SLIDES = [
+type Slide = {id: string; art: string; stamp: string; h: React.ReactNode; p: string; cta: string; to: string; alt?: string; alto?: string; ends?: number; color?: string; ev?: string};
+const SLIDES: Slide[] = [
   {id: 'seal', art: 'hero/seal.webp', stamp: 'Событие', h: <>Золотая <span className="gold">пломба</span></>, p: 'В каждом платном кейсе — шанс найти пломбу и вскрыть Золотой контейнер. Внутри только ★ ножи и перчатки.', cta: 'Открыть кейс', to: '/case/seal', alt: 'Что внутри', alto: '/case/gold'},
   {id: 'battles', art: 'hero/battles.webp', stamp: 'До 4 игроков', h: <>Батлы <em>на&nbsp;вылет</em></>, p: 'Открывайте одни и те же кейсы против соперников — победитель забирает весь дроп. В безумном режиме выигрывает тот, кому повезло меньше.', cta: 'Создать батл', to: '/battles', alt: 'Смотреть батлы', alto: '/battles'},
   {id: 'upgrade', art: 'hero/upgrade.webp', stamp: 'до ×20', h: <>Взлом <em>сейфа</em></>, p: 'Поставьте до шести скинов, выберите цель и крутите кодовый замок. Шанс считается честно и виден до старта.', cta: 'В апгрейд', to: '/upgrade', alt: 'Контракты', alto: '/contracts'},
 ];
 const endOfMonth = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); };
+const HERO_ART = ['hero/port.webp', 'hero/battles.webp', 'hero/upgrade.webp', 'hero/rare-red.webp', 'hero/rare-gold.webp', 'hero/seal.webp'];
+/** Слайды героя: ивент (если идёт) → баннеры из админки → постоянные слайды */
+function slidesOf(ev: Cfg['event'], banners: Banner[]): Slide[] {
+  const out: Slide[] = [];
+  if (eventOn(ev)) {
+    const th = EVENT_THEMES.find((t) => t.v === ev.theme)!;
+    out.push({id: 'event', art: 'hero/port.webp', stamp: `${th.emoji} Ивент`, h: ev.title || th.l, p: (ev.sub ? ev.sub + ' ' : '') + (ev.xpMul > 1 ? `Опыт ×${ev.xpMul} за всё — уровни и сезонный пропуск растут быстрее.` : ''),
+      cta: ev.cases.length ? 'Ивент-кейсы' : 'Сезонный пропуск', to: ev.cases.length ? '#sec-event' : '/season', alt: 'Сезонный пропуск', alto: '/season', ends: ev.ends ? Date.parse(ev.ends) : undefined, color: th.hue, ev: ev.theme});
+  }
+  for (const b of banners) out.push({id: 'b' + b.id, art: b.img ? asset(b.img) : HERO_ART[b.id % HERO_ART.length], stamp: 'Новое', h: b.title, p: b.sub, cta: b.btn || 'Подробнее', to: b.link || '', ends: b.ends || undefined, color: b.color});
+  return [...out, ...SLIDES];
+}
 
 function Hero() {
-  const [i, setI] = useState(0);
+  const ev = useStore((x) => x.cfg.event);
+  const banners = useStore((x) => x.cfg.banners);
+  const slides = React.useMemo(() => slidesOf(ev, banners), [ev, banners]);
+  const [i0, setI] = useState(0);
   const now = useNow(1000);
   const nav = useNavigate();
-  useEffect(() => { const t = setTimeout(() => setI((x) => (x + 1) % SLIDES.length), 7000); return () => clearTimeout(t); }, [i]);
-  const s = SLIDES[i];
-  const left = endOfMonth() - now;
+  const i = i0 % slides.length;
+  useEffect(() => { const t = setTimeout(() => setI((x) => (x + 1) % slides.length), 7000); return () => clearTimeout(t); }, [i0, slides.length]);
+  const s = slides[i];
+  const go = (to: string) => {
+    if (!to) return;
+    if (to.startsWith('#')) { document.getElementById(to.slice(1))?.scrollIntoView({behavior: 'smooth', block: 'start'}); return; }
+    if (/^https:/.test(to)) { window.open(to, '_blank', 'noopener,noreferrer'); return; }
+    nav(to);
+  };
+  const left = (s.ends ?? endOfMonth()) - now;
   const d = Math.floor(left / 864e5), [h, m, sec] = hms(left % 864e5).split(':');
   return (
-    <section className="hero grain">
+    <section className={clsx('hero grain', s.ev && 'hero-ev ev-' + s.ev)} style={s.color ? ({'--bc': s.color} as any) : undefined}>
       <AnimatePresence mode="popLayout">
         <motion.div key={s.id} className="hero-s" initial={{opacity: 0}} animate={{opacity: 1}} exit={{opacity: 0}} transition={{duration: 0.6}}>
-          <motion.div className="hero-art" style={{backgroundImage: `url(${s.art})`}} initial={{scale: 1.12, x: 40}} animate={{scale: 1.02, x: 0}} transition={{duration: 7.5, ease: 'linear'}} />
+          <motion.div className="hero-art" style={{backgroundImage: `url("${encodeURI(s.art)}")`}} initial={{scale: 1.12, x: 40}} animate={{scale: 1.02, x: 0}} transition={{duration: 7.5, ease: 'linear'}} />
           <div className="hero-c">
             <motion.span className="stamp hero-stamp" initial={{scale: 2.2, opacity: 0, rotate: -20}} animate={{scale: 1, opacity: 1, rotate: -6}} transition={{delay: 0.25, type: 'spring', stiffness: 400, damping: 18}} onAnimationStart={() => i && sfx.stamp()}>{s.stamp}</motion.span>
             <motion.h1 initial={{y: 30, opacity: 0}} animate={{y: 0, opacity: 1}} transition={{delay: 0.1, duration: 0.5}}>{s.h}</motion.h1>
             <motion.p initial={{y: 20, opacity: 0}} animate={{y: 0, opacity: 1}} transition={{delay: 0.2}}>{s.p}</motion.p>
             <motion.div className="hero-cta" initial={{y: 20, opacity: 0}} animate={{y: 0, opacity: 1}} transition={{delay: 0.3}}>
-              <button className="btn btn-or btn-lg" onClick={() => nav(s.to)}>{s.cta}<I.arrow className="ico" /></button>
-              <button className="btn btn-line btn-lg" onClick={() => nav(s.alto)}>{s.alt}</button>
+              {s.to && <button className="btn btn-or btn-lg" onClick={() => go(s.to)}>{s.cta}<I.arrow className="ico" /></button>}
+              {s.alt && s.alto && <button className="btn btn-line btn-lg" onClick={() => go(s.alto!)}>{s.alt}</button>}
             </motion.div>
           </div>
         </motion.div>
       </AnimatePresence>
-      {s.id === 'seal' && (
+      {(s.id === 'seal' || (s.ends && left > 0)) && (
         <div className="hero-timer" title="До конца события">
           <div><b>{d}</b><small>дн</small></div><div><b>{h}</b><small>час</small></div><div><b>{m}</b><small>мин</small></div><div><b>{sec}</b><small>сек</small></div>
         </div>
       )}
       <div className="hero-dots">
-        {SLIDES.map((x, k) => <button key={x.id} className={clsx(k === i && 'on', k < i && 'done')} onClick={() => setI(k)} aria-label={'Слайд ' + (k + 1)}><i /></button>)}
+        {slides.map((x, k) => <button key={x.id} className={clsx(k === i && 'on', k < i && 'done')} onClick={() => setI(k)} aria-label={'Слайд ' + (k + 1)}><i /></button>)}
       </div>
     </section>
   );
@@ -127,6 +153,9 @@ export default function Home() {
   const user = useStore((s) => s.user);
   const now = useNow(1000);
   const [allOff, setAllOff] = useState(false);
+  const ev = useStore((s) => s.cfg.event);
+  const evCases = eventOn(ev) ? ev.cases.map((id) => CASE[id]).filter((c) => c && !hidden[c.id]) : [];
+  const evTheme = EVENT_THEMES.find((t) => t.v === ev.theme);
   const go = (cat: string) => { sfx.click(); document.getElementById('sec-' + cat)?.scrollIntoView({behavior: 'smooth', block: 'start'}); };
   return (
     <div className="wrap home">
@@ -140,6 +169,18 @@ export default function Home() {
           </Link>
         ))}
       </div>
+      {evCases.length > 0 && (
+        <section id="sec-event" className={clsx('csec ev-sec', 'ev-' + ev.theme)}>
+          <SecH title={<>{evTheme?.emoji} {ev.title || 'Ивент-кейсы'}</>} sub={ev.xpMul > 1 ? `Опыт ×${ev.xpMul} · значок «Праздничный» за первое открытие` : 'Значок «Праздничный» за первое открытие'} />
+          <div className="cgrid">
+            {evCases.map((c, i) => (
+              <motion.div key={c.id} initial={{opacity: 0, y: 30}} whileInView={{opacity: 1, y: 0}} viewport={{once: true, margin: '-40px'}} transition={{delay: Math.min(i, 8) * 0.05, duration: 0.5}}>
+                <CaseCard c={c} />
+              </motion.div>
+            ))}
+          </div>
+        </section>
+      )}
       <nav className="cnav">
         {SECTIONS.map((x) => <button key={x.cat} onClick={() => go(x.cat)}>{CAT_LABEL[x.cat]}<i>{CASES.filter((c) => (c.cat === x.cat || (x.cat === 'free' && c.cat === 'special')) && !hidden[c.id]).length}</i></button>)}
       </nav>

@@ -4,17 +4,32 @@ import {HttpError, bad, ms, r2} from './util';
 import {CASE, SKIN} from '../src/data/catalog';
 import {randSeed, rollOf, sha256} from '../src/lib/rng';
 import {WAGER_X, type StatKey} from '../src/lib/rules';
+import {NO_EVENT, cleanEvent, cleanSeason, defaultSeason, eventOn, xpMul, type EventCfg, type Season} from '../src/lib/season';
 
 /* ---------------- настройки сайта (кэш в памяти, источник — таблицы settings и cases) ---------------- */
+export type Banner = {id: number; title: string; sub: string; img: string; link: string; btn: string; color: string; sort: number; active: boolean; starts: number; ends: number};
 export type Cfg = {rtp: number; seal: number; manualWd: boolean; notice: string; fake: boolean; guestLogin: boolean; inviteOnly: boolean; refBonus: number; catalog: string;
-  prices: Record<string, number>; hidden: Record<string, boolean>; limitLeft: Record<string, number>};
-export const cfg: Cfg = {rtp: 0.9, seal: 0.04, manualWd: false, notice: '', fake: true, guestLogin: true, inviteOnly: false, refBonus: 10, catalog: '', prices: {}, hidden: {}, limitLeft: {}};
+  prices: Record<string, number>; hidden: Record<string, boolean>; limitLeft: Record<string, number>;
+  /** demo — вход «через Steam» без Steam (аккаунт выдаётся сразу), openid — настоящий Steam OpenID */
+  steamMode: 'demo' | 'openid'; event: EventCfg; season: Season; banners: Banner[]};
+export const cfg: Cfg = {rtp: 0.9, seal: 0.04, manualWd: false, notice: '', fake: true, guestLogin: true, inviteOnly: false, refBonus: 10, catalog: '', prices: {}, hidden: {}, limitLeft: {},
+  steamMode: 'demo', event: {...NO_EVENT}, season: defaultSeason(), banners: []};
 
 export async function loadCfg() {
   const s: Record<string, any> = Object.fromEntries((await q('select key, value from settings')).rows.map((r) => [r.key, r.value]));
   cfg.rtp = s.rtp ?? 0.9; cfg.seal = s.seal ?? 0.04; cfg.manualWd = !!s.manual_wd; cfg.notice = s.notice || '';
   cfg.fake = s.fake_activity !== false; cfg.guestLogin = s.guest_login !== false; cfg.catalog = s.catalog_updated || '';
   cfg.inviteOnly = !!s.invite_only; cfg.refBonus = s.ref_bonus ?? 10;
+  cfg.steamMode = (s.steam_mode ?? process.env.STEAM_MODE) === 'openid' ? 'openid' : 'demo';
+  cfg.event = cleanEvent(s.event);
+  const season = cleanSeason(s.season);
+  if (season?.tiers.length) cfg.season = season;
+  else { // первый запуск: сохраняем сезон по умолчанию, чтобы дата окончания не «уезжала» при перезапуске
+    cfg.season = defaultSeason();
+    await q('insert into settings(key, value) values ($1, $2) on conflict (key) do nothing', ['season', JSON.stringify(cfg.season)]);
+  }
+  cfg.banners = (await q('select * from banners order by sort, id')).rows.map((b) => ({id: b.id, title: b.title, sub: b.sub, img: b.img, link: b.link, btn: b.btn, color: b.color, sort: b.sort,
+    active: b.active, starts: b.starts_at ? ms(b.starts_at) : 0, ends: b.ends_at ? ms(b.ends_at) : 0}));
   const cs = (await q('select id, price_override, hidden, limit_left from cases')).rows;
   cfg.prices = {}; cfg.hidden = {}; cfg.limitLeft = {};
   for (const c of cs) {
@@ -23,8 +38,14 @@ export async function loadCfg() {
     if (c.limit_left != null) cfg.limitLeft[c.id] = c.limit_left;
   }
 }
-export const SETTING_KEYS: Record<string, string> = {rtp: 'rtp', seal: 'seal', manualWd: 'manual_wd', notice: 'notice', fake: 'fake_activity', guestLogin: 'guest_login', inviteOnly: 'invite_only', refBonus: 'ref_bonus'};
-export const publicCfg = () => ({...cfg, steamLogin: true});
+export const SETTING_KEYS: Record<string, string> = {rtp: 'rtp', seal: 'seal', manualWd: 'manual_wd', notice: 'notice', fake: 'fake_activity', guestLogin: 'guest_login', inviteOnly: 'invite_only', refBonus: 'ref_bonus',
+  steamMode: 'steam_mode', event: 'event', season: 'season'};
+/** Настройки для всех игроков: только активные баннеры, ивент — если он идёт */
+export const publicCfg = () => {
+  const now = Date.now();
+  return {...cfg, steamLogin: true, event: eventOn(cfg.event, now) ? cfg.event : {...NO_EVENT},
+    banners: cfg.banners.filter((b) => b.active && (!b.starts || b.starts <= now) && (!b.ends || b.ends > now))};
+};
 export const priceOf = (id: string) => cfg.prices[id] ?? CASE[id]?.price ?? 0;
 
 /* ---------------- пользователь, деньги, статистика ---------------- */
@@ -64,10 +85,19 @@ const COL: Record<StatKey | 'xp', string> = {opened: 'st_opened', spent: 'st_spe
   upgradesWon: 'st_upgrades_won', contracts: 'st_contracts', deposited: 'st_deposited', withdrawn: 'st_withdrawn', xp: 'xp'};
 /** Прибавить к счётчикам игрока: bump(c, id, {opened: 1, spent: 99, xp: 99}) */
 export async function bump(c: Q, uid: number, p: Partial<Record<StatKey | 'xp', number>>) {
+  if (p.xp) p = {...p, xp: p.xp * xpMul(cfg.event)}; // ивент: множитель опыта
   const keys = Object.keys(p).filter((k) => COL[k as StatKey] && (p as any)[k]) as (StatKey | 'xp')[];
   if (!keys.length) return;
-  const set = keys.map((k, i) => `${COL[k]} = ${COL[k]} + $${i + 2}`).join(', ');
-  await c.query(`update users set ${set} where id = $1`, [uid, ...keys.map((k) => (k === 'xp' ? Math.round(p[k]!) : p[k]))]);
+  const vals: (number | string)[] = keys.map((k) => (k === 'xp' ? Math.round(p[k]!) : p[k]!));
+  let set = keys.map((k, i) => `${COL[k]} = ${COL[k]} + $${i + 2}`).join(', ');
+  // опыт идёт и в сезонный пропуск (пока сезон не закончился); новый сезон — счёт с нуля
+  const sx = Math.round(p.xp || 0), live = !cfg.season.ends || Date.parse(cfg.season.ends) > Date.now();
+  if (sx > 0 && live) {
+    const a = vals.length + 2, b = vals.length + 3;
+    set += `, season_xp = case when season_id = $${a} then season_xp + $${b} else $${b} end, season_id = $${a}`;
+    vals.push(cfg.season.id, sx);
+  }
+  await c.query(`update users set ${set} where id = $1`, [uid, ...vals]);
 }
 
 /** Выдать предмет: float внутри диапазона варианта (как в игре — чаще ближе к минимуму), паттерн 0–999 */
@@ -112,7 +142,7 @@ const STEAM_BASE = 76561197960265728n;
 export async function snapshot(uid: number) {
   const u = await one<URow>(pool, 'select * from users where id = $1', [uid]);
   if (!u) return null;
-  const [inv, best, txs, wds, opens, seed, prev, claims, promos, tickets, freq] = await Promise.all([
+  const [inv, best, txs, wds, opens, seed, prev, claims, promos, tickets, freq, sc] = await Promise.all([
     q(`(select * from items where user_id = $1 and status in ('owned', 'withdrawing'))
        union all (select * from items where user_id = $1 and status not in ('owned', 'withdrawing') order by id desc limit 300)`, [uid]),
     one(pool, `select i.* from items i join skins s on s.id = i.skin_id where i.user_id = $1 and i.src_type <> 'market' order by s.price desc, i.id limit 1`, [uid]),
@@ -125,6 +155,7 @@ export async function snapshot(uid: number) {
     q('select code from promo_uses where user_id = $1 order by created_at', [uid]),
     q('select * from tickets where user_id = $1 order by created_at desc limit 30', [uid]),
     one(pool, "select count(*)::int n from friends f where f.friend_id = $1 and f.status = 'pending'", [uid]),
+    q('select tier, track from season_claims where user_id = $1 and season_id = $2', [uid, cfg.season.id]),
   ]);
   const log = seed ? (await q('select nonce, roll, game, created_at from rolls where seed_id = $1 order by nonce desc limit 60', [seed.id])).rows : [];
   const items = inv.rows.sort((a, b) => b.id - a.id);
@@ -152,7 +183,9 @@ export async function snapshot(uid: number) {
     claimed: Object.fromEntries(claims.rows.map((r) => [r.key, true])),
     tickets: tickets.rows.map((t) => ({id: t.id, topic: t.topic, body: t.body, reply: t.reply || '', at: ms(t.created_at), status: t.status})),
     force: u.role === 'admin' ? u.force_mode || null : null,
-    profile: {bio: u.bio || '', cover: u.cover || 'port', frame: u.frame || 'steel', accent: u.accent || '', badges: u.badges || [], showcase: (u.showcase || []).map(String), privateInv: !!u.private_inv},
+    profile: {bio: u.bio || '', cover: u.cover || 'port', frame: u.frame || 'steel', accent: u.accent || '', badges: u.badges || [], showcase: (u.showcase || []).map(String), privateInv: !!u.private_inv,
+      unlocks: (u.unlocks || []) as string[]},
+    season: {id: cfg.season.id, xp: u.season_id === cfg.season.id ? Number(u.season_xp) || 0 : 0, prem: u.season_prem === cfg.season.id, claimed: sc.rows.map((r) => r.tier + (r.track === 'prem' ? 'p' : 'f'))},
     social: {friendReqs: freq?.n || 0, refCode: u.ref_code || '', refBalance: u.ref_balance || 0, partner: !!u.partner, login: u.login || '', referred: !!u.referrer_id, refBonusLeft: !!u.referrer_id && !u.ref_first_bonus},
     at: Date.now(),
   };

@@ -10,6 +10,7 @@ import {Avatar} from '../components/Social';
 import {saveRef} from '../components/Modals';
 import {rub, num, dateRu, ago} from '../lib/format';
 import {sfx} from '../lib/sound';
+import {apiUrl, creds, siteUrl} from '../lib/net';
 
 type Ref = {code: string; clicks: number; refs: number; active: number; deposits: number; earned: number; month: number; balance: number; pct: number; custom: boolean; partner: boolean;
   tiers: {n: number; pct: number}[]; list: {id: string; name: string; avatar: string; level: number; joined: number; deposited: number; brought: number}[];
@@ -35,7 +36,7 @@ export default function Partner() {
     );
   }
   if (!d) return <div className="wrap"><div className="empty"><span className="spin" /> Загружаем партнёрку…</div></div>;
-  const link = location.origin + '/r/' + d.code;
+  const link = siteUrl('/r/' + d.code);
   const next = d.tiers.find((t) => t.n > d.active);
   const saveCode = async () => {
     if (!REF_CODE_RE.test(code)) { useUI.getState().toast('Код — 3–16 символов: латиница, цифры, _ и -', 'err'); return; }
@@ -141,7 +142,7 @@ export function RefLanding() {
   const nav = useNavigate();
   useEffect(() => {
     let alive = true;
-    fetch('/api/ref/hit/' + encodeURIComponent(code), {credentials: 'same-origin'}).then((r) => r.json()).then((r: {ok: boolean; name?: string; partner?: boolean; invite?: boolean; bonus: number}) => {
+    fetch(apiUrl('/ref/hit/' + encodeURIComponent(code)), {credentials: creds}).then((r) => r.json()).then((r: {ok: boolean; name?: string; partner?: boolean; invite?: boolean; bonus: number}) => {
       if (!alive) return;
       const ui = useUI.getState(), me = useStore.getState().user;
       if (!r.ok) { ui.toast('Ссылка приглашения недействительна', 'err'); nav('/', {replace: true}); return; }
