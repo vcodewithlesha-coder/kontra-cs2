@@ -84,3 +84,19 @@ rr = await raw('/top?by=;drop table&period=xx'); check(rr.status === 200 && rr.j
 rr = await raw('/admin/banners'); check(rr.status === 403, 'баннеры для не-админа → 403 (' + rr.status + ')');
 rr = await raw('/admin/settings', {event: {theme: 'winter', on: true}}); check(rr.status === 403, 'ивент для не-админа → 403 (' + rr.status + ')');
 rr = await raw('/season/claim', {tier: 1, track: 'free'}, 'POST', ''); check(rr.status === 401, 'claim без входа → 401 (' + rr.status + ')');
+
+// --- v5.1: цены и резервные копии — только для админа ---
+for (const [p, b] of [['/admin/prices'], ['/admin/prices/sync', {}], ['/admin/backups'], ['/admin/backups', {}], ['/admin/backups/kontra-2026-01-01-00-00-00-auto.json.gz'], ['/admin/backups/kontra-2026-01-01-00-00-00-auto.json.gz/restore', {confirm: 'ВОССТАНОВИТЬ'}]]) {
+  rr = await raw(p, b); check(rr.status === 403, (b ? 'POST ' : 'GET ') + p + ' для не-админа → 403 (' + rr.status + ')');
+}
+rr = await raw('/admin/backups', undefined, 'GET', ''); check(rr.status === 401 || rr.status === 403, 'бэкапы без входа → отказ (' + rr.status + ')');
+// с правами админа: KONTRA_ADMIN=логин:пароль npm run test:api
+if (process.env.KONTRA_ADMIN) {
+  const [al, ap] = process.env.KONTRA_ADMIN.split(':');
+  cookie = ''; await api('/auth/login', {login: al, pass: ap});
+  rr = await raw('/admin/prices'); check(rr.status === 200 && Array.isArray(rr.j.runs), 'админ: состояние цен (' + rr.j.runs?.length + ' запусков)');
+  rr = await raw('/admin/backups'); check(rr.status === 200 && Array.isArray(rr.j.files), 'админ: список копий (' + rr.j.files?.length + ')');
+  rr = await raw('/admin/backups/..%2F..%2F.env'); check(rr.status === 400, 'чужой путь вместо имени копии → 400 (' + rr.status + ')');
+  rr = await raw('/admin/backups/' + (rr.j.files?.[0]?.name || 'x.json.gz') + '/restore', {confirm: 'да'}); check(rr.status === 400, 'восстановление без слова ВОССТАНОВИТЬ → 400 (' + rr.status + ')');
+  rr = await raw('/admin/backups/kontra-2020-01-01-00-00-00-auto.json.gz/restore', {confirm: 'ВОССТАНОВИТЬ'}); check(rr.status === 404, 'восстановление несуществующей копии → 404 (' + rr.status + ')');
+}
