@@ -182,21 +182,17 @@ export default function Upgrade() {
       <div className="upg-top">
         <div className="panel glass upg-side upg-stake">
           <div className="upg-sh"><b>Ставка</b><span className="hud">{selItems.length}/{UPG_MAX_ITEMS} ячеек</span></div>
-          <div className="upg-lockers">
+          <div className="upg-slots">
             {Array.from({length: UPG_MAX_ITEMS}, (_, i) => {
               const it = selItems[i];
-              const s = it ? SKIN[it.skin] : null;
-              return (
-                <div key={i} className={clsx('lk', s && 'full')} style={s ? ({'--rc': RARITY[s.rarity].color} as any) : undefined}>
-                  <span className="lk-n">{String(i + 1).padStart(2, '0')}</span>
-                  <AnimatePresence mode="popLayout">
-                    {s ? (
-                      <motion.button key={it.uid} className="lk-in" onClick={() => toggle(it.uid)} initial={{y: -26, opacity: 0}} animate={{y: 0, opacity: 1}} exit={{scale: 0.4, opacity: 0}} title="Убрать из ставки">
-                        <img src={s.img} alt="" /><b>{rub(s.price)}</b><i><I.x /></i>
-                      </motion.button>
-                    ) : <motion.span key="e" className="lk-e" initial={{opacity: 0}} animate={{opacity: 1}}><I.plus /></motion.span>}
-                  </AnimatePresence>
-                </div>
+              const sk = it ? SKIN[it.skin] : null;
+              return it && sk ? (
+                <motion.button layout key={it.uid} className="upg-slot full" style={{'--rc': RARITY[sk.rarity].color} as any} onClick={() => toggle(it.uid)} disabled={phase === 'spin'}
+                  initial={{scale: 0.6, opacity: 0}} animate={{scale: 1, opacity: 1}} title={`${fullName(sk)} — убрать из ставки`}>
+                  <img src={sk.img} alt="" /><span>{rub(sk.price)}</span><i><I.x /></i>
+                </motion.button>
+              ) : (
+                <button key={'e' + i} className="upg-slot" onClick={() => document.querySelector('.upg-lists')?.scrollIntoView({behavior: 'smooth', block: 'start'})} title="Выберите скин из инвентаря ниже"><I.plus /></button>
               );
             })}
           </div>
@@ -241,26 +237,15 @@ export default function Upgrade() {
           </div>
         </div>
 
-        <div className={clsx('panel glass upg-side upg-show', (won || target) && 'has', phase === 'win' && 'won', phase === 'lose' && 'lost')} style={target ? ({'--rc': RARITY[SKIN[won || target].rarity].color} as any) : undefined}>
+        <div className={clsx('panel glass upg-side tgt', phase === 'lose' && 'lost')}>
           <div className="upg-sh"><b>Цель</b>{target && phase !== 'spin' && <button className="mu hud" onClick={reset}>сбросить</button>}</div>
-          <div className="upg-vitrine">
-            <div className="vt-spot" />
-            <div className="vt-floor" />
+          <div className="upg-target">
             <AnimatePresence mode="wait">
-              {(won || target) ? (() => {
-                const s = SKIN[won || target!];
-                return (
-                  <motion.div key={(won ? 'w' : '') + s.id} className="vt-item" initial={{y: 24, opacity: 0, scale: 0.9}} animate={{y: 0, opacity: 1, scale: 1}} exit={{opacity: 0, y: -10}}>
-                    {won && <Rays color="#3be38b" />}
-                    <img src={s.img} alt="" />
-                    <div className="vt-meta">
-                      <small>{s.st ? 'StatTrak™ ' : ''}{s.weapon} · {wearName(s)}</small>
-                      <b>{s.name}</b>
-                      <div className="vt-p"><span>{rub(s.price)}</span>{curMult > 0 && !won && <em>{'×' + curMult.toFixed(2).replace('.', ',')}</em>}</div>
-                    </div>
-                  </motion.div>
-                );
-              })() : (
+              {won ? (
+                <motion.div key={'w' + won} initial={{scale: 0.5, opacity: 0}} animate={{scale: 1, opacity: 1}} exit={{opacity: 0}} className="upg-tc"><Rays color="#3be38b" /><ItemCard skin={won} className="big" /></motion.div>
+              ) : target ? (
+                <motion.div key={target} initial={{y: 20, opacity: 0}} animate={{y: 0, opacity: 1}} exit={{opacity: 0, y: -10}} className="upg-tc"><ItemCard skin={target} className="big" /></motion.div>
+              ) : (
                 <motion.div key="none" className="upg-none" initial={{opacity: 0}} animate={{opacity: 1}}><I.dial /><span>Выберите скин внизу или нажмите множитель</span></motion.div>
               )}
             </AnimatePresence>

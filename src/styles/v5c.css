@@ -147,10 +147,14 @@
 .ab-img.on { box-shadow: inset 0 0 0 2px var(--or); }
 @media (max-width: 760px) { .ab-row { grid-template-columns: 80px 1fr auto auto; } .ab-row .chip { display: none; } .ab-th { width: 80px; height: 44px; } .ab-row > .lever { display: none; } }
 
-/* шапка: 9 пунктов — компактнее на средних экранах */
-@media (max-width: 1660px) { .nav a { padding: 0 11px; gap: 7px; letter-spacing: .04em; } .online span { display: none; } }
-@media (max-width: 1470px) { .nav a { padding: 0 8px; gap: 6px; letter-spacing: .02em; } }
+/* шапка: .wrap не шире 1360px, поэтому компактный вид нужен на любых широких экранах
+   (раньше правила висели на ширине окна, и на ≥1661px шапка вылезала, а кнопка «Войти через Steam» обрезалась) */
+.nav a { padding: 0 9px; gap: 6px; letter-spacing: .03em; }
+.online > span:first-of-type { display: inline; color: var(--tx); font-weight: 600; }
+.online > span:last-child { display: none; }
 @media (max-width: 1400px) { .nav a span { display: none; } .nav a { padding: 0 13px; } }
+@media (max-width: 1180px) { .nav a { padding: 0 10px; } }
+@media (max-width: 1040px) { .online { display: none; } .nav a { padding: 0 8px; } }
 
 /* секция «Чёрный рынок» не должна вылезать за экран, когда поля страницы 24px */
 @media (min-width: 861px) and (max-width: 1408px) { .csec.black { margin-left: -24px; margin-right: -24px; padding-left: 24px; padding-right: 24px; } }
@@ -197,3 +201,30 @@
   .dt-mvr .mu { margin-right: auto; }
   .dt-mb .btn { flex: 1; }
 }
+
+/* ---------- апгрейд: ячейки ставки и цель — карточкой, как в v3 ---------- */
+.upg-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.upg-slot { position: relative; aspect-ratio: 1.15; display: grid; place-items: center; border: 1px dashed var(--ln2); background: rgba(255, 255, 255, .012); color: var(--dim); cursor: pointer; transition: border-color .2s, color .2s, background .2s; }
+.upg-slot:hover:not(.full) { border-color: rgba(255, 90, 31, .55); color: var(--or); background: rgba(255, 90, 31, .04); }
+.upg-slot svg { width: 18px; height: 18px; }
+.upg-slot.full { border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: linear-gradient(180deg, #171a21, color-mix(in srgb, var(--rc) 22%, #121419)); box-shadow: inset 0 -2px 0 var(--rc), inset 0 0 0 1px color-mix(in srgb, var(--rc) 22%, transparent); }
+.upg-slot.full img { width: 82%; height: 58%; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .6)); transition: transform .2s; }
+.upg-slot.full:hover:not(:disabled) img { transform: scale(1.06); }
+.upg-slot.full span { font: 600 11px/1 var(--fh); }
+.upg-slot.full i { position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; display: grid; place-items: center; background: var(--rd); color: #fff; opacity: 0; transition: opacity .2s; }
+.upg-slot.full i svg { width: 10px; height: 10px; }
+.upg-slot.full:hover:not(:disabled) i { opacity: 1; }
+.upg-slot:disabled { cursor: default; }
+@media (hover: none) { .upg-slot.full i { opacity: .85; } }
+.upg-target { position: relative; flex: 1; display: grid; place-items: center; overflow: hidden; min-height: 240px; }
+.upg-tc { position: relative; width: 210px; max-width: 100%; }
+.upg-tc .rays { inset: -60%; }
+.tgt.lost .upg-tc { filter: grayscale(.7) brightness(.6); transition: filter .4s; }
+
+.hdr .btn-steam { flex-shrink: 0; }
+
+/* карточка кейса: длинное название не залезает под ценник — ценник уходит на строку ниже */
+.cc-info { flex-wrap: wrap; row-gap: 16px; }
+.cc-t { flex: 1 1 0; min-width: min-content; }
+.cc-tag { margin-left: auto; }
+@media (max-width: 860px) { .cc-tag { margin-left: 0; } }
