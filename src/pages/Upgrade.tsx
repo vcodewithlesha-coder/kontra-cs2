@@ -12,6 +12,7 @@ import {api, errToast} from '../lib/api';
 import {UPG_EDGE, UPG_MAXC, UPG_MAX_ITEMS, upgChance} from '../lib/rules';
 import {sfx} from '../lib/sound';
 import {burst, confetti} from '../lib/fx';
+import {dropFx, fxTier} from '../lib/dropfx';
 
 const MULTS = [1.5, 2, 3, 5, 10, 20];
 const PAGE = 60;
@@ -153,6 +154,7 @@ export default function Upgrade() {
       confetti();
       const b = boxRef.current?.getBoundingClientRect();
       if (b) burst({x: b.left + b.width / 2, y: b.top + b.height / 2, colors: ['#3be38b', '#fff', '#ffc233'], n: 120, speed: 14});
+      dropFx(fxTier(target) ?? 'win', {el: boxRef.current, label: fxTier(target) ? undefined : 'Апгрейд!'});
     } else {
       setPhase('lose');
       sfx.lose();
@@ -165,8 +167,8 @@ export default function Upgrade() {
   };
   const reset = () => { setPhase('idle'); setWon(null); setTarget(null); setMult(null); };
 
-  // уровень «жидкости» в центре: шанс, после результата — до краёв или до нуля
-  const level = phase === 'win' ? 1 : phase === 'lose' ? 0 : chance / UPG_MAXC * 0.86;
+  // заполнение трубки: шанс, после результата — до краёв или до нуля
+  const fill = phase === 'win' ? 100 : phase === 'lose' ? 0 : chance * 100;
   const shown = phase === 'win' || phase === 'lose' ? lastStake : stake;
 
   return (
@@ -210,14 +212,14 @@ export default function Upgrade() {
               return <line key={i} x1={200 + Math.sin(a) * r1} y1={200 - Math.cos(a) * r1} x2={200 + Math.sin(a) * r2} y2={200 - Math.cos(a) * r2} className={clsx(i / 72 < chance && 'on')} strokeWidth={i % 6 ? 1.5 : 2.5} />;
             })}
           </svg>
-          {/* дуга шанса: conic-gradient, процент анимируется через @property --p */}
-          <div className="upg-arc" style={{'--p': chance * 100} as any} />
+          {/* шанс — жидкость в стеклянной трубке по кругу: заполнение = шанс, на выигрыш — до краёв, на проигрыш — уходит */}
+          <LiquidRing p={fill} phase={phase} />
           <div className="upg-knob">
             <div className="upg-inner"><img src="fx/dial.webp" alt="" draggable={false} /></div>
             <div className="upg-outer" ref={ringRef} style={{transform: `rotate(${rot}deg)`}}><img src="fx/dial.webp" alt="" draggable={false} /></div>
           </div>
           <div className="upg-center">
-            <Liquid level={level} phase={phase} />
+            <i className="upg-cglow" />
             <div className="upg-ct">
               <AnimatePresence mode="wait">
                 {phase === 'win' ? (
@@ -311,31 +313,22 @@ export default function Upgrade() {
   );
 }
 
-/** Жидкость в «иллюминаторе»: уровень = шанс; во время прокрутки плещется, на выигрыш — зелёная до краёв, на проигрыш — красная и уходит */
-function Liquid({level, phase}: {level: number; phase: Phase}) {
-  const y = 100 - Math.max(0, Math.min(1, level)) * 100;
-  const wave = (amp: number, len: number) => {
-    let d = `M0 ${amp}`;
-    for (let x = 0; x < 400; x += len) d += ` q${len / 4} ${-amp} ${len / 2} 0 t${len / 2} 0`;
-    return d + ' V200 H0 Z';
-  };
+/** Жидкость в кольцевой стеклянной трубке: градиент вдоль заполнения, яркая «голова», переливы и пузырьки.
+    Во время прокрутки плещется, на выигрыш — зелёная до конца круга, на проигрыш — красная и стекает */
+function LiquidRing({p, phase}: {p: number; phase: Phase}) {
   return (
-    <div className={clsx('lq', 'lq-' + phase)}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-        <defs>
-          <linearGradient id="lqg" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" className="lq-s1" />
-            <stop offset="1" className="lq-s2" />
-          </linearGradient>
-        </defs>
-        <g className="lq-slosh">
-          <g className="lq-body" style={{transform: `translateY(${y - 5}px)`}}>
-            <path className="lq-w2" d={wave(5, 50)} fill="url(#lqg)" opacity=".45" />
-            <path className="lq-w1" d={wave(4, 40)} fill="url(#lqg)" />
-          </g>
-        </g>
-      </svg>
-      <i className="lq-glass" />
+    <div className={clsx('lr', 'lr-' + phase, p <= 0.05 && 'lr-empty')} style={{'--lp': Math.max(0, Math.min(100, p))} as any} aria-hidden>
+      <i className="lr-tube" />
+      <div className="lr-slosh">
+        <div className="lr-liq">
+          <i className="lr-base" />
+          <i className="lr-flow" />
+          <i className="lr-flow2" />
+          {Array.from({length: 7}, (_, k) => <i key={k} className="lr-bub" style={{'--k': k} as any} />)}
+        </div>
+        <i className="lr-head"><b /></i>
+      </div>
+      <i className="lr-glass" />
     </div>
   );
 }

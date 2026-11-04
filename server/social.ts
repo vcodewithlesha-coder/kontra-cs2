@@ -6,6 +6,8 @@ import {need} from './auth';
 import {isOnline, pushMe} from './hub';
 import {SKIN} from '../src/data/catalog';
 import {ACCENTS, BADGES, COVERS, FRAMES, MAX_SHOW_BADGES, MAX_SHOWCASE, REF_CODE_RE, REF_TIERS, earnedBadges, levelInfo, refPct, unlocked, type BadgeStats} from '../src/lib/rules';
+import {seasonLevel} from '../src/lib/season';
+import {cfg} from './core';
 
 /* Профили игроков, друзья, значки и партнёрская программа */
 const pid = (v: unknown) => parseInt(String(v).replace(/^u/, ''), 10) || 0;
@@ -13,16 +15,21 @@ const STEAM_BASE = 76561197960265728n;
 
 /** Всё, из чего считаются значки игрока */
 async function badgeStats(u: any): Promise<BadgeStats> {
-  const [fr, refs, seals, knives, sniper] = await Promise.all([
+  const [fr, refs, seals, knives, sniper, uniq, lucky] = await Promise.all([
     one(pool, "select count(*)::int n from friends where user_id = $1 and status = 'accepted'", [u.id]),
     one(pool, 'select count(*)::int n from users where referrer_id = $1', [u.id]),
     one(pool, 'select count(*)::int n from case_opens where user_id = $1 and seal', [u.id]),
     one(pool, "select count(*)::int n from items i join skins s on s.id = i.skin_id join skin_bases b on b.id = s.base_id where i.user_id = $1 and b.rarity = 'gold' and i.src_type <> 'market'", [u.id]),
     one(pool, 'select count(*)::int n from upgrades where user_id = $1 and win and chance < 0.1', [u.id]),
+    one(pool, "select count(distinct s.base_id)::int n from items i join skins s on s.id = i.skin_id where i.user_id = $1 and i.src_type not in ('market', 'bonus')", [u.id]),
+    one(pool, 'select count(*)::int n from (select 1 from case_opens co join skins s on s.id = co.skin_id where co.user_id = $1 and co.price > 0 and s.price >= co.price * 10 limit 1) t', [u.id]),
   ]);
+  const unl: string[] = u.unlocks || [];
   return {opened: u.st_opened, battlesWon: u.st_battles_won, upgradesWon: u.st_upgrades_won, contracts: u.st_contracts, deposited: u.st_deposited, withdrawn: u.st_withdrawn,
     level: levelInfo(u.xp).level, days: Math.floor((Date.now() - ms(u.created_at)) / 864e5), friends: fr!.n, refs: refs!.n, seals: seals!.n, knives: knives!.n, sniper: sniper!.n,
-    partner: !!u.partner, admin: u.role === 'admin'};
+    partner: !!u.partner, admin: u.role === 'admin',
+    seasonTier: u.season_id === cfg.season.id ? seasonLevel(cfg.season, Number(u.season_xp) || 0).tier : 0, unique: uniq!.n, lucky: lucky!.n,
+    pass: unl.includes('b:pass'), festive: unl.includes('b:festive'), patron: !!u.season_prem};
 }
 const card = (u: any) => ({id: 'u' + u.id, name: u.name, avatar: u.avatar, level: levelInfo(u.xp).level, frame: u.frame || 'steel', online: isOnline(u.id), banned: !!u.banned});
 
@@ -170,12 +177,12 @@ export function socialRoutes() {
       if (b.bio !== undefined) await set('bio', str(b.bio, 160).replace(/[<>]/g, '').trim());
       if (b.cover !== undefined) {
         const x = COVERS.find((k) => k.id === b.cover) || bad('Нет такой обложки');
-        if (!unlocked(x, level, earned)) bad('Эта обложка ещё не открыта');
+        if (!unlocked(x, level, earned, u.unlocks || [])) bad('Эта обложка ещё не открыта');
         await set('cover', x.id);
       }
       if (b.frame !== undefined) {
         const x = FRAMES.find((k) => k.id === b.frame) || bad('Нет такой рамки');
-        if (!unlocked(x, level, earned)) bad('Эта рамка ещё не открыта');
+        if (!unlocked(x, level, earned, u.unlocks || [])) bad('Эта рамка ещё не открыта');
         await set('frame', x.id);
       }
       if (b.accent !== undefined) await set('accent', ACCENTS.includes(b.accent) ? b.accent : null);
